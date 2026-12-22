@@ -258,12 +258,12 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 (function(){
 "use strict";
 /* ---------- datos: llegan de /api/state ---------- */
-var FX,ZONES,ACCOUNTS,LIABS,MONTHS,NW_HIST,CONTRIB,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},USER={},SPENDING=null,REGISTERS=[],deferred=false;
+var FX,ZONES,ACCOUNTS,LIABS,MONTHS,NW_HIST,CONTRIB,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},USER={},SPENDING=null,BUSINESSES=[],REGISTERS=[],deferred=false;
 var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait:["Esperando datos","warn","◌"],appr:["Pendiente de aprobación","warn","▲"],done:["Completado","good","✓"],err:["Con error","crit","✕"],off:["En pausa","idle","Ⅱ"],idea:["Conceptual","idle","·"]};
 
 /* ---------- estado ---------- */
 var state={base:"AUD",paused:false,agent:"E"};
-var VIEWS=[["resumen","Resumen"],["cuentas","Cuentas"],["plan","Plan"],["caja","Caja"],["cartera","Cartera"],["trading","Trading"],["agentes","Agentes"],["tareas","Tareas"],["sala","Oficina 3D"],["decisiones","Decisiones"],["fiscal","Fiscal"],["conexiones","Conexiones"],["sistema","Sistema"]];
+var VIEWS=[["resumen","Resumen"],["cuentas","Cuentas"],["plan","Plan"],["caja","Caja"],["negocios","Negocios"],["cartera","Cartera"],["trading","Trading"],["agentes","Agentes"],["tareas","Tareas"],["sala","Oficina 3D"],["decisiones","Decisiones"],["fiscal","Fiscal"],["conexiones","Conexiones"],["sistema","Sistema"]];
 
 /* ---------- utilidades ---------- */
 var NO_DATA=999999; // antigüedad que manda /api/state cuando la cuenta no tiene saldos
@@ -438,6 +438,54 @@ V.cuentas=function(){
   accForm()+'<section class="panel" style="margin-bottom:16px"><h2>Activos por cuenta</h2><p class="sub">Cada saldo muestra la antigüedad del dato. Un saldo vencido no se presenta como actual.</p><div class="scroll"><table><tr><th>Cuenta</th><th>País</th><th class="r">Saldo original</th><th class="r">En '+state.base+'</th><th>Dato</th><th></th></tr>'+rows+'</table></div></section>'+
   '<section class="panel"><h2>Pasivos y compromisos</h2><div class="scroll"><table><tr><th>Concepto</th><th>País</th><th class="r">En '+state.base+'</th></tr>'+lrows+'</table></div></section>';
 };
+// Negocios: totales acumulados de cada uno, fuera del patrimonio personal.
+function bizDraft(b){
+  if(!state.zdraft){var c=b&&b.calc;state.zdraft={name:b?b.name:"",currency:b?b.currency:"AUD",started:b&&b.started||"",units:b&&b.units!==null?b.units:"",asOf:new Date().toLocaleDateString("en-CA"),invested:c?c.invested:"",income:c?c.income:"",asset:b&&b.assetValue!==null?b.assetValue:"",cash:b&&b.cash!==null?b.cash:"",exp:c?c.expenses.map(function(e){return {name:e.name,amount:e.amount};}):[{name:"",amount:""}]};}
+  return state.zdraft;
+}
+function bizForm(b){
+  var d=bizDraft(b);
+  function f(k,label,type,extra){return '<label>'+label+'<input data-z="'+k+'" type="'+type+'" '+(type==="number"?'min="0" step="any" inputmode="decimal" ':'')+(extra||'')+' value="'+esc(d[k])+'"></label>';}
+  return '<form id="bizForm" class="tform" style="margin-top:14px">'+f("name","Nombre","text",'maxlength="60" required autocomplete="off"'+(b?' readonly':''))+f("currency","Moneda","text",'maxlength="3" required'+(b?' readonly':''))+
+  f("asOf","Fecha de los datos","date","required")+f("started","Acumulado desde, opcional","date")+f("invested","Invertido, total","number","required")+f("income","Ingresos, total","number","required")+
+  f("units","Unidades en marcha, opcional","number")+f("asset","Valor de venta hoy, opcional","number")+f("cash","Dinero del negocio en tus cuentas, opcional","number")+
+  '<fieldset class="wide" style="border:0;padding:0;margin:0"><legend class="sub">Gastos acumulados por categoría</legend>'+d.exp.map(function(e,i){return '<div class="tform-acts" style="margin-top:8px"><input aria-label="Categoría del gasto '+(i+1)+'" data-ze="'+i+'" data-f="name" maxlength="60" placeholder="Ej.: seguro" value="'+esc(e.name)+'"><input aria-label="Monto del gasto '+(i+1)+'" data-ze="'+i+'" data-f="amount" type="number" min="0" step="any" inputmode="decimal" value="'+esc(e.amount)+'"><button type="button" class="btn small" data-zdel="'+i+'">Quitar</button></div>';}).join("")+
+  '<div style="margin-top:8px"><button type="button" class="btn small" data-zadd>Agregar gasto</button></div></fieldset>'+
+  '<div class="wide tform-acts"><button class="btn primary" type="submit">Guardar</button><button type="button" class="btn" data-zclose>Cancelar</button><span id="bz-msg" role="status"></span></div></form>';
+}
+V.negocios=function(){
+  if(USER.demo)return '<section class="panel"><h2>Negocios</h2>'+emptyBox('Se activa cuando empezás con tus datos, desde Sistema.')+'</section>';
+  var h=BUSINESSES.map(function(b){
+    var c=b.calc;if(!c)return "";
+    function m(v){return money(v*b.aud);}
+    function opt(v){return v===null?"Sin dato":m(v);}
+    return '<section class="panel" style="margin-bottom:16px"><h2>'+esc(b.name)+'</h2><p class="sub">Datos al '+dmy(b.asOf)+(b.started?', acumulados desde el '+dmy(b.started):', acumulados; falta la fecha de inicio')+(b.units!==null?' · '+b.units+' en marcha':'')+'. Fuente: '+esc(b.source)+'.</p>'+
+    '<div class="grid g-4" style="margin-bottom:16px"><div class="tile"><div class="k">Invertido</div><div class="v">'+m(c.invested)+'</div></div><div class="tile"><div class="k">Ingresos</div><div class="v">'+m(c.income)+'</div></div><div class="tile"><div class="k">Gastos</div><div class="v">'+m(c.expense)+'</div></div><div class="tile"><div class="k">Resultado</div><div class="v">'+m(c.net)+'</div><div class="d">Ingresos menos gastos, antes de impuestos</div></div></div>'+
+    (c.recovered===null?'':'<div class="limit"><span style="flex:1">Inversión recuperada'+meter(Math.max(0,Math.min(1,c.recovered)),"Inversión recuperada")+'<span class="sub">'+(c.missing?'Faltan '+m(c.missing)+' para recuperar todo':'Ya recuperaste lo invertido')+'</span></span><span class="num nw">'+pct(c.recovered)+'</span></div>')+
+    (c.change?'<div class="limit"><span>Desde el '+dmy(c.change.since)+'<br><span class="sub">Ingresos '+m(c.change.income)+', gastos '+m(c.change.expense)+'</span></span><span class="num nw">'+m(c.change.net)+'</span></div>':'')+
+    '<div class="limit"><span>Valor de venta de los bienes<br><span class="sub">Informativo, no suma a tu patrimonio</span></span><span class="num nw">'+opt(b.assetValue)+'</span></div>'+
+    '<div class="limit"><span>Dinero del negocio en tus cuentas<br><span class="sub">Ya está dentro de tus saldos personales</span></span><span class="num nw">'+opt(b.cash)+'</span></div>'+
+    (c.expenses.length?'<h3 style="margin:16px 0 8px">En qué se gastó</h3>'+barList(c.expenses.map(function(e){return [e.name,e.amount*b.aud];}),c.expense*b.aud||1):'')+
+    (state.bizFor===b.id?bizForm(b):'<p style="margin:14px 0 0"><button type="button" class="btn" data-zopen="'+b.id+'">Actualizar números</button></p>')+'</section>';
+  }).join("");
+  return (h||'')+'<section class="panel"><h2>'+(h?'Otro negocio':'Agregar un negocio')+'</h2><p class="sub">Se sigue aparte de tus finanzas personales. Los números son totales acumulados y no cambian tus saldos ni tu patrimonio.</p>'+(state.bizFor==="new"?bizForm(null):'<button type="button" class="btn'+(h?'':' primary')+'" data-zopen="new">Agregar negocio</button>')+'</section>';
+};
+function bizClick(t){
+  var b=t.closest("[data-zopen],[data-zclose],[data-zadd],[data-zdel]");if(!b)return false;var d=b.dataset;
+  if("zopen" in d){state.bizFor=d.zopen;state.zdraft=null;}else if("zclose" in d){state.bizFor=null;state.zdraft=null;}
+  else if("zadd" in d)state.zdraft.exp.push({name:"",amount:""});else state.zdraft.exp.splice(+d.zdel,1);
+  render();return true;
+}
+function bizInput(t){
+  if(!t.closest("#bizForm"))return false;
+  if(t.dataset.ze!==undefined)state.zdraft.exp[+t.dataset.ze][t.dataset.f]=t.value;else state.zdraft[t.dataset.z]=t.value;return true;
+}
+function bizSubmit(f){
+  if(f.id!=="bizForm")return false;
+  var d=state.zdraft,btn=f.querySelector("button[type=submit]");btn.disabled=true;
+  send("/api/business","POST",{name:d.name,currency:d.currency,as_of:d.asOf,started_on:d.started||null,units:numOr(d.units),asset_value:numOr(d.asset),cash_in_accounts:numOr(d.cash),invested:numOr(d.invested),income:numOr(d.income),expenses:d.exp.filter(function(e){return e.name||e.amount!=="";}).map(function(e){return {name:e.name,amount:numOr(e.amount)};}),source:"Cargado por vos"},
+  document.getElementById("bz-msg"),function(){state.bizFor=null;state.zdraft=null;},function(){btn.disabled=false;});return true;
+}
 // Importar Money Lover: primero muestra qué va a cargar, después guarda. El archivo se conserva en memoria hasta confirmar.
 function mlPanel(){
   if(USER.demo)return "";
@@ -856,7 +904,7 @@ function render(){
 document.getElementById("base").addEventListener("change",function(e){state.base=e.target.value;render();});
 document.getElementById("pause").addEventListener("click",function(){post("/api/pause",{paused:!state.paused});});
 document.getElementById("view").addEventListener("click",function(e){
-  if(planClick(e.target))return;
+  if(planClick(e.target)||bizClick(e.target))return;
   var st=e.target.closest("[data-agent]");
   if(st){pickAgent(st.dataset.agent);return;}
   var b=e.target.closest("[data-act]");
@@ -887,7 +935,7 @@ document.getElementById("view").addEventListener("click",function(e){
   if(cx){cx.disabled=true;post("/api/tasks/"+cx.dataset.cancel,{});}
 });
 document.getElementById("view").addEventListener("input",function(e){
-  if(planInput(e.target))return;
+  if(planInput(e.target)||bizInput(e.target))return;
   if(e.target.closest("#balForm")){state.bdraft={nat:val("bf-nat"),date:val("bf-date"),aud:val("bf-aud")};return;}
   if(e.target.closest("#accForm")){
     if(e.target.id==="af-name"){var bk=BANKS.filter(function(b){return b.n===val("af-name");})[0];if(bk){setVal("af-kind",bk.k);setVal("af-zone",bk.z);setVal("af-cur",bk.c);setVal("af-cls",bk.cl||"Efectivo");}}
@@ -915,7 +963,7 @@ function send(url,method,body,msg,done,fail){
 }
 function inForm(){var a=document.activeElement;return !!(a&&a.closest&&a.closest("form"));}
 document.getElementById("view").addEventListener("submit",function(e){
-  if(planSubmit(e.target)){e.preventDefault();return;}
+  if(planSubmit(e.target)||bizSubmit(e.target)){e.preventDefault();return;}
   if(e.target.id==="resetForm"){e.preventDefault();
     var rm=document.getElementById("resetMsg");if(val("resetConfirm").trim()!=="BORRAR"){rm.textContent="Escribí BORRAR, en mayúsculas, para confirmar.";return;}
     rm.textContent="Borrando…";
@@ -942,7 +990,7 @@ setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(e
 var lastJson="";
 function apply(d,json){
   var first=!lastJson;lastJson=json;
-  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;MONTHS=d.months;NW_HIST=d.nwHist;CONTRIB=d.contrib;FLOW=d.flow;SPENDING=d.spending;REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
+  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;MONTHS=d.months;NW_HIST=d.nwHist;CONTRIB=d.contrib;FLOW=d.flow;SPENDING=d.spending;BUSINESSES=d.businesses||[];REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
   if(AGENTS&&AGENTS.length===d.agents.length){d.agents.forEach(function(a,i){Object.assign(AGENTS[i],a);});}else{AGENTS=d.agents;}
   state.paused=d.paused;if(first&&FX[d.base])state.base=d.base;
   document.getElementById("demoBadge").hidden=!USER.demo;
