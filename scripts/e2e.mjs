@@ -240,9 +240,6 @@ if (process.env.E2E_RESET === "1") {
   check("no importa una moneda sin cotización", (await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 1, currency: "CHF", kind: "income", external_id: "s3" }] })).err);
   const nw0 = (await call("get_overview")).data.patrimonio_neto;
   check("un bien suma al patrimonio", (await post("/api/accounts", { account: { name: "Bien de prueba", kind: "Bien", zone: "AU", currency: "AUD", asset_class: "Otros bienes", purpose: "Venta estimada" }, balance: { native_amount: 1000, source: src, as_of: "2026-01-01T12:00:00Z" } })).ok && (await call("get_overview")).data.patrimonio_neto === nw0 + 1000);
-  await post("/api/sync", {});
-  check("un bien no genera avisos por antigüedad", !JSON.stringify((await state()).tasks).includes("Bien de prueba"));
-  check("el bien se borra como cualquier cuenta", (await del("Bien de prueba")) === 200);
   // ---------- importar Money Lover (datos inventados) ----------
   const now = new Date(), prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7).split("-").reverse().join("/");
   const mlHead = "Id\tFecha\tCategoria\tCantidad\tMoneda\tNota\tCuenta";
@@ -265,7 +262,9 @@ if (process.env.E2E_RESET === "1") {
 
   await post("/api/sync", {});
   const f2 = await state();
-  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 8 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 9 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+  check("un bien no genera avisos por antigüedad", !JSON.stringify(f2.tasks).includes("Bien de prueba"));
+  check("el bien se borra como cualquier cuenta", (await del("Bien de prueba")) === 200);
 
   // ---------- mandato de trading simulado ----------
   const tr = (b) => post("/api/trading", b);
