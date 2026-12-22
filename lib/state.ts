@@ -1,6 +1,7 @@
 import { q, currentUser } from "./db";
 import { tradingState } from "./trading";
-import { KRAKEN_CONN } from "./accounts";
+import { KRAKEN_CONN, REGISTER_CONN } from "./accounts";
+import { spendingByCategory, registers } from "./moneylover";
 import { planView, TX_AUD } from "./plan";
 import { roleOf } from "./plan-calc";
 
@@ -28,7 +29,7 @@ export async function latestBalances(uid: string) {
             b.native_amount::float8 as native_amount, b.base_amount::float8 as base_amount, b.as_of, b.source
        from accounts a
        left join lateral (select * from balances where account_id = a.id order by as_of desc limit 1) b on true
-      where a.user_id = $1 order by a.created_at, a.name`, [uid]);
+      where a.user_id = $1 and a.connection <> $2 order by a.created_at, a.name`, [uid, REGISTER_CONN]);
 }
 
 export async function agentRows(uid: string) {
@@ -93,6 +94,8 @@ export async function buildState() {
     plan: await planView(uid, accs),
     trading: await tradingState(uid),
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
+    registers: (await registers(uid)).map((r) => ({ n: r.name, count: r.n, from: r.desde, to: r.hasta, ago: rel(r.at, "") })),
+    spending: await spendingByCategory(uid, TX_AUD),
     flow: {
       m: months.map(mes),
       ingreso: months.map((m) => pick(m, (r) => r.kind === "income")),

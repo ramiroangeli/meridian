@@ -258,7 +258,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 (function(){
 "use strict";
 /* ---------- datos: llegan de /api/state ---------- */
-var FX,ZONES,ACCOUNTS,LIABS,MONTHS,NW_HIST,CONTRIB,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},USER={},deferred=false;
+var FX,ZONES,ACCOUNTS,LIABS,MONTHS,NW_HIST,CONTRIB,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},USER={},SPENDING=null,REGISTERS=[],deferred=false;
 var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait:["Esperando datos","warn","◌"],appr:["Pendiente de aprobación","warn","▲"],done:["Completado","good","✓"],err:["Con error","crit","✕"],off:["En pausa","idle","Ⅱ"],idea:["Conceptual","idle","·"]};
 
 /* ---------- estado ---------- */
@@ -331,7 +331,7 @@ function flowChart(box){
   var W=640,H=250,L=58,R=12,T=14,B=28,n=FLOW.m.length;
   var keys=[["esencial","Gastos esenciales","var(--s1)"],["discrecional","Gastos discrecionales","var(--s2)"],["fiscal","Reserva fiscal","var(--s3)"],["ahorro","Ahorro","var(--s4)"]];
   var rows=FLOW.m.map(function(m,i){var o={esencial:FLOW.esencial[i],discrecional:FLOW.discrecional[i],fiscal:FLOW.fiscal[i]};o.ahorro=FLOW.ingreso[i]-o.esencial-o.discrecional-o.fiscal;return o;});
-  var hi=Math.ceil(conv(Math.max.apply(null,FLOW.ingreso))/1000)*1000,bw=Math.min(46,(W-L-R)/n*0.55);
+  var hi=Math.ceil(conv(Math.max.apply(null,FLOW.ingreso.concat(rows.map(function(o){return o.esencial+o.discrecional+o.fiscal;}),1)))/1000)*1000,bw=Math.min(46,(W-L-R)/n*0.55);
   function Y(v){return T+(H-T-B)*(1-v/hi);}
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Destino del ingreso mensual, últimos 6 meses">';
   for(var g=0;g<=hi;g+=hi/4){s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(g)+'" y2="'+Y(g)+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(Y(g)+4)+'" text-anchor="end">'+nf0.format(g)+'</text>';}
@@ -346,7 +346,7 @@ function flowChart(box){
   attachTip(box,svg,function(fx,fy,t){
     if(!t||!t.dataset||t.dataset.i===undefined)return null;
     var i=+t.dataset.i,k=keys[+t.dataset.k],v=rows[i][k[0]];
-    return {x:fx,y:fy,html:FLOW.m[i]+" · "+k[1]+" <b>"+money(v)+"</b> · "+pct(v/FLOW.ingreso[i])+" del ingreso"};
+    return {x:fx,y:fy,html:FLOW.m[i]+" · "+k[1]+" <b>"+money(v)+"</b> · "+pct(v/(FLOW.ingreso[i]||1))+(FLOW.ingreso[i]?" del ingreso":" (sin ingresos)")};
   });
 }
 function barList(pairs,total){
@@ -438,9 +438,39 @@ V.cuentas=function(){
   accForm()+'<section class="panel" style="margin-bottom:16px"><h2>Activos por cuenta</h2><p class="sub">Cada saldo muestra la antigüedad del dato. Un saldo vencido no se presenta como actual.</p><div class="scroll"><table><tr><th>Cuenta</th><th>País</th><th class="r">Saldo original</th><th class="r">En '+state.base+'</th><th>Dato</th><th></th></tr>'+rows+'</table></div></section>'+
   '<section class="panel"><h2>Pasivos y compromisos</h2><div class="scroll"><table><tr><th>Concepto</th><th>País</th><th class="r">En '+state.base+'</th></tr>'+lrows+'</table></div></section>';
 };
+// Importar Money Lover: primero muestra qué va a cargar, después guarda. El archivo se conserva en memoria hasta confirmar.
+function mlPanel(){
+  if(USER.demo)return "";
+  var m=state.ml,h='<section class="panel" style="margin-top:16px"><h2>Importar gastos de Money Lover</h2><p class="sub">Exportá la cartera completa en CSV y elegí el archivo. Podés repetirlo cada mes: actualiza sin duplicar. Tus saldos y tu patrimonio no cambian.</p>'+
+  '<div class="tform-acts"><label>Archivo CSV <input type="file" id="ml-file" accept=".csv,text/csv"></label></div>';
+  if(m&&m.wallets){
+    m.wallets.forEach(function(w){
+      h+='<div class="limit"><span><b style="font-weight:600">'+esc(w.name)+'</b><br><span class="sub">'+dmy(w.from)+' al '+dmy(w.to)+' · '+w.total+' movimientos, '+w.added+' nuevos'+(w.removed?' · se quitan '+w.removed+' que ya no están en el archivo':'')+'</span></span><span class="num" style="text-align:right">'+(w.currency.length>3?'':'Ingresos '+nf0.format(w.income)+' '+esc(w.currency)+'<br>Gastos '+nf0.format(w.expense)+' '+esc(w.currency))+'</span></div>';
+      if(w.set_aside.length)h+='<p class="sub" style="margin-top:10px">Estos no cuentan como ingreso o gasto común:</p><div class="scroll"><table><tr><th>Fecha</th><th>Movimiento</th><th>Tratamiento</th><th class="r">Monto</th></tr>'+w.set_aside.map(function(x){return '<tr><td class="num">'+dmy(x.date)+'</td><td>'+esc(x.note)+'</td><td>'+esc(x.reason)+'</td><td class="r num">'+nf0.format(x.amount)+'</td></tr>';}).join("")+'</table></div>';
+    });
+    if(!m.saved)h+='<div class="tform-acts" style="margin-top:12px"><button type="button" class="btn primary" data-mlsave>Importar</button><button type="button" class="btn" data-mlcancel>Cancelar</button></div>';
+  }
+  return h+'<p id="ml-msg" role="status">'+esc(m&&m.msg||"")+'</p></section>';
+}
+function dmy(d){return d.slice(8)+"/"+d.slice(5,7)+"/"+d.slice(0,4);}
+function mlSend(file,save){
+  state.ml={file:file,msg:save?"Importando…":"Leyendo el archivo…"};render();
+  fetch("/api/import/moneylover"+(save?"?save=1":""),{method:"POST",credentials:"same-origin",headers:{"content-type":"application/octet-stream"},body:file})
+  .then(function(r){if(r.status===401){location.href="/login";return;}return r.json().then(function(j){
+    state.ml=r.ok?{file:save?null:file,wallets:j.wallets,saved:save,msg:save?"Listo. Los movimientos ya están en Caja.":""}:{msg:j.error||"No se pudo leer el archivo."};
+    render();if(save&&r.ok)load();});})
+  .catch(function(){state.ml={msg:"No se pudo conectar. Elegí el archivo de nuevo."};render();});
+}
+function spendPanel(){
+  var S=SPENDING;if(!S||!S.rows.length)return "";
+  var tot=sum(S.rows,function(r){return r.total;});
+  return '<section class="panel" style="margin-top:16px"><h2>En qué gastás</h2><p class="sub">Promedio por mes, sobre '+S.months+(S.months===1?' mes completo':' meses completos')+' del último año. No incluye traspasos ni compra y venta de vehículos.</p><div class="scroll"><table><tr><th>Categoría</th><th>Tipo</th><th class="r">Por mes</th><th class="r">Parte del gasto</th></tr>'+
+  S.rows.map(function(r){return '<tr><td>'+esc(r.c)+'</td><td>'+(r.e?"Esencial":"Discrecional")+'</td><td class="r num">'+money(r.total/S.months)+'</td><td class="r num">'+pct(r.total/tot)+'</td></tr>';}).join("")+
+  '<tr><td><b style="font-weight:600">Total</b></td><td></td><td class="r num"><b style="font-weight:600">'+money(tot/S.months)+'</b></td><td></td></tr></table></div></section>';
+}
 V.caja=function(){
   var lf=lastFlow(),fc=freeCash();
-  if(!lf)return '<section class="panel"><h2>Flujo de caja</h2>'+emptyBox('Todavía no hay movimientos. Cuando importes los extractos de tus bancos o de Money Lover, acá vas a ver ingreso, gasto, reserva fiscal y ahorro de cada mes. Mientras tanto, podés cargar el ahorro del mes en <a href="#plan">Plan</a>.')+'<div class="limit" style="margin-top:12px"><span>Efectivo libre hoy</span><span class="num">'+money(fc)+'</span></div></section>';
+  if(!lf)return '<section class="panel"><h2>Flujo de caja</h2>'+emptyBox('Todavía no hay movimientos. Cuando importes los extractos de tus bancos o de Money Lover, acá vas a ver ingreso, gasto, reserva fiscal y ahorro de cada mes. Mientras tanto, podés cargar el ahorro del mes en <a href="#plan">Plan</a>.')+'<div class="limit" style="margin-top:12px"><span>Efectivo libre hoy</span><span class="num">'+money(fc)+'</span></div></section>'+mlPanel();
   var i=lf.i,e=lf.e,d=lf.d,f=lf.f,s=lf.s,k=FLOW.m.length,avg=0;
   for(var j=0;j<k;j++)avg+=FLOW.ingreso[j]-FLOW.esencial[j]-FLOW.discrecional[j]-FLOW.fiscal[j];avg/=k;
   return '<div class="grid g-4" style="margin-bottom:16px">'+
@@ -451,7 +481,7 @@ V.caja=function(){
   '<div class="grid g-2"><section class="panel"><h2>Destino del ingreso</h2><p class="sub">Cada barra suma el ingreso del mes, en '+state.base+'.</p><div class="chart" id="c-flow"></div></section>'+
   '<section class="panel"><h2>Previsión de liquidez a 90 días</h2><p class="sub">Efectivo libre proyectado con el ahorro promedio de '+k+(k===1?' mes':' meses')+'.</p>'+
    [["Hoy",0],["En 30 días",1],["En 60 días",2],["En 90 días",3]].map(function(x){return '<div class="limit"><span>'+x[0]+'</span><span class="num">'+money(fc+x[1]*avg)+'</span></div>';}).join("")+
-   '</section></div>';
+   '</section></div>'+spendPanel()+mlPanel();
 };
 V.caja.after=function(){var b=document.getElementById("c-flow");if(b)flowChart(b);};
 V.cartera=function(){
@@ -670,6 +700,7 @@ V.conexiones=function(){
   var m={};ACCOUNTS.forEach(function(a){var k=a.n.split(":")[0];if(!m[k])m[k]={n:k,conn:a.conn,age:a.age};});
   var rows=Object.keys(m).map(function(k){var c=m[k],q=quality(c.age),auto=c.conn.indexOf("API")>=0;
     return '<tr><td><b style="font-weight:600">'+esc(c.n)+'</b></td><td>'+esc(c.conn)+'</td><td>'+(c.conn==="Manual"?"Sin acceso":"Solo lectura")+'</td><td class="num">'+ageText(c.age)+'</td><td>'+pill(q[0],q[1])+'</td><td>'+(auto?"Automática, una vez por día":c.conn==="Manual"?"Cargá el saldo":"Subí el archivo del mes")+'</td></tr>';}).join("");
+  REGISTERS.forEach(function(r){rows+='<tr><td><b style="font-weight:600">'+esc(r.n)+'</b></td><td>Archivo CSV, '+r.count+' movimientos</td><td>Sin acceso</td><td class="num">'+(r.to?dmy(r.to):"–")+'</td><td>'+pill("Solo movimientos","idle")+'</td><td>Subí el archivo en <a href="#caja">Caja</a></td></tr>';});
   if(USER.demo)rows+='<tr><td><b style="font-weight:600">App de gastos</b></td><td>CSV mensual</td><td>Solo lectura</td><td class="num">hace 2 días</td><td>'+pill("Al día","good")+'</td><td>Subí el archivo del mes</td></tr>';
   return '<section class="panel"><h2>Estado y calidad de cada conexión</h2><p class="sub">Al día: menos de 3 días. Envejecido: hasta 30 días. Vencido: más de 30 días.</p><div class="scroll"><table><tr><th>Fuente</th><th>Método</th><th>Permiso</th><th>Último dato</th><th>Calidad</th><th>Qué hacer</th></tr>'+rows+'</table></div></section>'+
   '<section class="panel" style="margin-top:16px"><h2>Cómo traer los datos de cada entidad</h2><p class="sub">Meridiano solo necesita leer. Si una clave también permite mover dinero, no se usa. Consultado el 22/12/2026.</p><div class="scroll"><table><tr><th>Entidad</th><th>Hoy</th><th>Automática</th><th>Fuente</th></tr>'+BANKS.map(function(b){return '<tr><td><b style="font-weight:600">'+esc(b.n)+'</b></td><td>'+esc(b.how)+'</td><td>'+esc(b.auto)+'</td><td><a href="'+b.src+'" target="_blank" rel="noopener">Ver</a></td></tr>';}).join("")+'</table></div></section>'+
@@ -843,6 +874,8 @@ document.getElementById("view").addEventListener("click",function(e){
   if(sy){sy.disabled=true;var sm=document.getElementById("syncMsg");sm.textContent="Sincronizando y revisando…";
     fetch("/api/sync",{method:"POST",credentials:"same-origin"}).then(function(r){if(r.status===401){location.href="/login";return;}return r.json().then(function(j){sm.textContent=j.summary||"Listo.";sy.disabled=false;setTimeout(load,300);});})
     .catch(function(){sm.textContent="No se pudo conectar. Revisá tu conexión.";sy.disabled=false;});return;}
+  if(e.target.closest("[data-mlsave]")){mlSend(state.ml.file,true);return;}
+  if(e.target.closest("[data-mlcancel]")){state.ml=null;render();return;}
   var bl=e.target.closest("[data-bal]");
   if(bl){state.balFor=state.balFor===bl.dataset.bal?null:bl.dataset.bal;state.bdraft=null;render();var bn=document.getElementById("bf-nat");if(bn)bn.focus();return;}
   if(e.target.closest("[data-balclose]")){state.balFor=null;state.bdraft=null;render();return;}
@@ -863,7 +896,8 @@ document.getElementById("view").addEventListener("input",function(e){
   state.draft={to:val("tf-to"),pr:val("tf-pr"),title:val("tf-title"),detail:val("tf-detail")};
 });
 document.getElementById("view").addEventListener("change",function(e){
-  var s=e.target;if(s.dataset.role===undefined)return;s.disabled=true;
+  var s=e.target;if(s.id==="ml-file"){if(s.files[0])mlSend(s.files[0],false);return;}
+  if(s.dataset.role===undefined)return;s.disabled=true;
   planSend({action:"role",id:s.dataset.role,role:s.value||null},document.getElementById("role-msg"),null,function(){s.disabled=false;});
 });
 document.getElementById("view").addEventListener("focusout",function(){setTimeout(function(){if(deferred&&!inForm()){deferred=false;render();}},0);});
@@ -908,7 +942,7 @@ setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(e
 var lastJson="";
 function apply(d,json){
   var first=!lastJson;lastJson=json;
-  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;MONTHS=d.months;NW_HIST=d.nwHist;CONTRIB=d.contrib;FLOW=d.flow;PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
+  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;MONTHS=d.months;NW_HIST=d.nwHist;CONTRIB=d.contrib;FLOW=d.flow;SPENDING=d.spending;REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
   if(AGENTS&&AGENTS.length===d.agents.length){d.agents.forEach(function(a,i){Object.assign(AGENTS[i],a);});}else{AGENTS=d.agents;}
   state.paused=d.paused;if(first&&FX[d.base])state.base=d.base;
   document.getElementById("demoBadge").hidden=!USER.demo;

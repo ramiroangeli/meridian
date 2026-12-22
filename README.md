@@ -60,7 +60,7 @@ scripts/e2e.mjs    prueba de punta a punta
 - El conector se probó con el cliente MCP oficial, no con la app de Claude.
 - El token en la URL sirve para un solo usuario. Antes de sumar terceros hay que pasar a OAuth.
 - Los límites de la política de inversión, el calendario fiscal y los costos son valores de ejemplo.
-- No hay importador de CSV en el tablero: los movimientos entran por el conector.
+- El tablero solo importa CSV de Money Lover. Los movimientos de los bancos entran por el conector.
 
 ## Cómo se coordinan los agentes
 
@@ -90,6 +90,14 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. Cada saldo conserva la conversión del día en que se cargó.
 - Los nombres con números largos se rechazan, para no guardar números de cuenta ni de tarjeta. Una cuenta con movimientos importados no se puede borrar.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
+
+## Gastos de Money Lover
+
+- En Caja se sube la exportación CSV de Money Lover. Primero muestra qué va a cargar y recién guarda al confirmar.
+- Cada cartera queda como un registro de movimientos sin saldo: alimenta ingresos y gastos, pero no el patrimonio.
+- Se puede volver a subir: reconoce los movimientos por su contenido y quita los que ya no están en el período del archivo.
+- Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
+- Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
 
 ## Plan
 

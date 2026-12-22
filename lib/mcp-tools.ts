@@ -7,7 +7,7 @@ import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
 import { planInput, positionsInput, roleInput, planView, suggestPlan, setRole, setPositions } from "./plan";
 import { roleOf, ROLE_NAMES, OUTSIDE } from "./plan-calc";
-import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN } from "./accounts";
+import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
 /*
  Herramientas que el Claude del usuario usa como motor de los agentes.
@@ -112,6 +112,7 @@ export function registerTools(server: any) {
     const acc = await findAccount(u.id, account);
     if (!acc) return fail(`No existe la cuenta "${account}". Usá list_accounts para ver los nombres.`);
     if (acc.connection === KRAKEN_CONN) return fail("Esta cuenta se actualiza sola desde Kraken. Usá refresh_data.");
+    if (acc.connection === REGISTER_CONN) return fail("Es un registro de movimientos y no lleva saldo.");
     try {
       const r = await recordBalance(u.id, "Claude (conector)", acc, b);
       return ok({ registrado: true, cuenta: acc.name, saldo_en_base: r.base_amount, fecha_del_dato: r.as_of, es_el_ultimo: r.is_latest });

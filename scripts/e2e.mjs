@@ -227,6 +227,24 @@ if (process.env.E2E_RESET === "1") {
   await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 100, currency: "EUR", kind: "income", external_id: "s1" }, { posted_on: "2026-10-06", amount: -40, currency: "EUR", kind: "expense", external_id: "s2" }] });
   check("el ahorro de los movimientos se calcula en AUD", near((await P()).saving.find((x) => x.month === "2026-10").amount, 60 / (0.65 / 1.08)));
   check("no importa una moneda sin cotización", (await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 1, currency: "CHF", kind: "income", external_id: "s3" }] })).err);
+  // ---------- importar Money Lover (datos inventados) ----------
+  const now = new Date(), prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7).split("-").reverse().join("/");
+  const mlHead = "Id\tFecha\tCategoria\tCantidad\tMoneda\tNota\tCuenta";
+  const ml = (lines, saveIt) => fetch(BASE + "/api/import/moneylover" + (saveIt ? "?save=1" : ""), { method: "POST", body: Buffer.from("\ufeff" + [mlHead, ...lines].join("\r\n"), "utf16le") });
+  const l1 = [`1\t03/${prev}\tSalario\t2,000.00\tAUD\tTrabajo\tPrueba`, `2\t04/${prev}\tSupermercado\t-100\tAUD\t\tPrueba`, `3\t04/${prev}\tSupermercado\t-100\tAUD\t\tPrueba`, `4\t05/${prev}\tTransporte\t-4,000\tAUD\tAuto\tPrueba`];
+  const before = await state(), sumAud = (x) => x.accounts.reduce((t, a) => t + a.aud, 0);
+  const prevw = await (await ml(l1)).json();
+  check("la vista previa no guarda", prevw.wallets[0].added === 4 && (await state()).registers.length === 0, JSON.stringify(prevw).slice(0, 160));
+  check("importa Money Lover", (await ml(l1, true)).ok && (await state()).registers[0].count === 4);
+  let af = await state();
+  check("no cambia cuentas ni patrimonio", af.accounts.length === before.accounts.length && near(sumAud(af), sumAud(before)) && (await call("get_overview")).data.patrimonio_neto === Math.round(sumAud(af) - af.liabs.reduce((t, a) => t + a.aud, 0)));
+  check("gasto por categoría sin la compra del auto", near(af.spending.rows.find((x) => x.c === "Supermercado").total, 200) && !af.spending.rows.some((x) => x.c === "Transporte"));
+  const again = await (await ml(l1.map((x, i) => x.replace(/^\d+/, 9 - i)), true)).json();
+  check("reimportar no duplica aunque cambie el Id", again.wallets[0].added === 0 && again.wallets[0].removed === 0 && (await state()).registers[0].count === 4);
+  const fix = await (await ml([l1[0], l1[1], l1[3]], true)).json();
+  check("quita lo que ya no está en el archivo", fix.wallets[0].removed === 1 && (await state()).registers[0].count === 3);
+  check("el registro no acepta saldo", (await call("record_balance", { account: "Money Lover: Prueba", native_amount: 1, source: src })).err);
+  check("rechaza un archivo ajeno", (await fetch(BASE + "/api/import/moneylover", { method: "POST", body: "a,b\n1,2" })).status === 400);
   check("borra el ahorro cargado", (await pl({ action: "saving", month: ym, amount: null })).ok && !(await P()).saving.some((x) => x.month === ym));
 
   await post("/api/sync", {});

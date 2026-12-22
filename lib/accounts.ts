@@ -4,6 +4,8 @@ import { FIAT, assetClass, arsPerUsd } from "./kraken";
 
 // Cuentas que carga el usuario (bancos, brókers, billeteras). Las de Kraken las crea y actualiza la vigilancia.
 export const KRAKEN_CONN = "API Kraken (servidor)";
+// Registro de movimientos sin saldo (Money Lover): alimenta ingresos y gastos, no el patrimonio.
+export const REGISTER_CONN = "Registro de gastos";
 export const KINDS = ["Banco", "Bróker", "Billetera", "Dinero electrónico", "Exchange", "Efectivo"] as const;
 export const ACCOUNT_ZONES = ["AU", "UE", "AR", "US", "UK"] as const;
 export const CLASSES = ["Efectivo", "ETF renta variable", "Acciones", "Renta fija", "Bitcoin", "Otras cripto", "Stablecoins"] as const;
@@ -99,6 +101,7 @@ export async function manualAccount(uid: string, id: string) {
   const a = (await q("select id, name, currency, connection from accounts where user_id=$1 and id=$2", [uid, id]))[0];
   if (!a) throw new AccountError("No existe esa cuenta.", 404);
   if (a.connection === KRAKEN_CONN) throw new AccountError("Esta cuenta se actualiza sola desde Kraken.", 409);
+  if (a.connection === REGISTER_CONN) throw new AccountError("Es un registro de movimientos y no lleva saldo.", 409);
   return a as { id: string; name: string; currency: string };
 }
 
