@@ -171,6 +171,8 @@ summary{cursor:pointer;color:var(--accent);font-weight:500}
 .tform .wide{grid-column:1/-1}
 .tform input,.tform textarea,.tform select{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;width:100%}
 .tform textarea{resize:vertical}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 90px auto;gap:8px;margin-bottom:8px;align-items:center;max-width:620px}
+.prow.pos{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 120px auto;max-width:760px}
 .tform-acts{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--muted)}
 .tboard{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;align-items:start}
 .tcol{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -223,6 +225,8 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
   .stage{height:440px}
   .office-help{font-size:12px}
   .bar-row{grid-template-columns:96px 1fr 76px}
+  .prow.pos{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  select[data-role]{max-width:150px}
 }
 @media (prefers-reduced-motion:no-preference){.bar-fill{transition:width .35s ease}}
 </style>
@@ -254,12 +258,12 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 (function(){
 "use strict";
 /* ---------- datos: llegan de /api/state ---------- */
-var FX,ZONES,ACCOUNTS,LIABS,MONTHS,NW_HIST,CONTRIB,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},USER={},deferred=false;
+var FX,ZONES,ACCOUNTS,LIABS,MONTHS,NW_HIST,CONTRIB,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},USER={},deferred=false;
 var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait:["Esperando datos","warn","◌"],appr:["Pendiente de aprobación","warn","▲"],done:["Completado","good","✓"],err:["Con error","crit","✕"],off:["En pausa","idle","Ⅱ"],idea:["Conceptual","idle","·"]};
 
 /* ---------- estado ---------- */
 var state={base:"AUD",paused:false,agent:"E"};
-var VIEWS=[["resumen","Resumen"],["cuentas","Cuentas"],["caja","Caja"],["cartera","Cartera"],["trading","Trading"],["agentes","Agentes"],["tareas","Tareas"],["sala","Oficina 3D"],["decisiones","Decisiones"],["fiscal","Fiscal"],["conexiones","Conexiones"],["sistema","Sistema"]];
+var VIEWS=[["resumen","Resumen"],["cuentas","Cuentas"],["plan","Plan"],["caja","Caja"],["cartera","Cartera"],["trading","Trading"],["agentes","Agentes"],["tareas","Tareas"],["sala","Oficina 3D"],["decisiones","Decisiones"],["fiscal","Fiscal"],["conexiones","Conexiones"],["sistema","Sistema"]];
 
 /* ---------- utilidades ---------- */
 var NO_DATA=999999; // antigüedad que manda /api/state cuando la cuenta no tiene saldos
@@ -353,7 +357,7 @@ function barList(pairs,total){
 /* ---------- vistas ---------- */
 function hasContrib(){return CONTRIB.length>0&&CONTRIB.every(function(c){return c!==null&&c!==undefined;});}
 function lastFlow(){var n=FLOW.m.length-1;if(n<0)return null;var o={m:FLOW.m[n],i:FLOW.ingreso[n],e:FLOW.esencial[n],d:FLOW.discrecional[n],f:FLOW.fiscal[n]};o.s=o.i-o.e-o.d-o.f;return o;}
-function freeCash(){return sum(ACCOUNTS.filter(function(x){return (x.cls==="Efectivo"||x.cls==="Stablecoins")&&!/impuesto|fiscal/i.test(x.use+x.n);}),function(x){return x.aud;});}
+function freeCash(){return sum(ACCOUNTS.filter(function(x){return (x.cls==="Efectivo"||x.cls==="Stablecoins")&&x.role!=="tax";}),function(x){return x.aud;});}
 function emptyBox(t){return '<div class="empty">'+t+'</div>';}
 function meridian(){
   var tot=assets();if(!ZONES.length)return "";
@@ -436,7 +440,7 @@ V.cuentas=function(){
 };
 V.caja=function(){
   var lf=lastFlow(),fc=freeCash();
-  if(!lf)return '<section class="panel"><h2>Flujo de caja</h2>'+emptyBox('Todavía no hay movimientos. Cuando importes los extractos de tus bancos o de Money Lover, acá vas a ver ingreso, gasto, reserva fiscal y ahorro de cada mes.')+'<div class="limit" style="margin-top:12px"><span>Efectivo libre hoy</span><span class="num">'+money(fc)+'</span></div></section>';
+  if(!lf)return '<section class="panel"><h2>Flujo de caja</h2>'+emptyBox('Todavía no hay movimientos. Cuando importes los extractos de tus bancos o de Money Lover, acá vas a ver ingreso, gasto, reserva fiscal y ahorro de cada mes. Mientras tanto, podés cargar el ahorro del mes en <a href="#plan">Plan</a>.')+'<div class="limit" style="margin-top:12px"><span>Efectivo libre hoy</span><span class="num">'+money(fc)+'</span></div></section>';
   var i=lf.i,e=lf.e,d=lf.d,f=lf.f,s=lf.s,k=FLOW.m.length,avg=0;
   for(var j=0;j<k;j++)avg+=FLOW.ingreso[j]-FLOW.esencial[j]-FLOW.discrecional[j]-FLOW.fiscal[j];avg/=k;
   return '<div class="grid g-4" style="margin-bottom:16px">'+
@@ -456,12 +460,12 @@ V.cartera=function(){
   var cls=group("cls"),cur=group("cur").map(function(p){return [p[0]==="Varias"?"Otras cripto":p[0],p[1]];}),zon=group("zone").map(function(p){return [zoneName(p[0]),p[1]];});
   var isC=function(a){return a.cls==="Bitcoin"||a.cls==="Otras cripto";};
   var crypto=sum(ACCOUNTS.filter(isC),function(a){return a.aud;}),btc=sum(ACCOUNTS.filter(function(a){return a.cls==="Bitcoin";}),function(a){return a.aud;});
-  var big=cls[0];
+  var big=cls[0],cap=PLAN.confirmed?PLAN.config.cryptoCap:null,lc=cap===null?25:cap;
   function lim(name,val,rule,ok){return '<div class="limit"><span>'+name+'<br><span style="color:var(--muted);font-size:13px">'+rule+'</span></span><span style="text-align:right"><span class="num">'+(val===null?"–":pct(val))+'</span><br>'+(val===null?pill("Sin datos","idle"):pill(ok?"Dentro del límite":"Fuera del límite",ok?"good":"crit",ok?"✓":"✕"))+'</span></div>';}
   return '<div class="grid g-2">'+
   '<section class="panel"><h2>Por clase de activo</h2><p class="sub">Porcentaje sobre activos totales.</p>'+barList(cls,tot)+'</section>'+
-  '<section class="panel"><h2>Límites de la política de inversión</h2><p class="sub">Reglas de ejemplo. Las tuyas se escriben antes de automatizar nada.</p>'+
-   lim("Criptomonedas sobre activos",crypto/tot,"Máximo 25%",crypto/tot<=0.25)+
+  '<section class="panel"><h2>Límites de la política de inversión</h2><p class="sub">'+(cap===null?'Reglas de ejemplo. El tope de cripto se define en <a href="#plan">Plan</a>.':'El tope de cripto sale de tu <a href="#plan">Plan</a>. Las otras dos son reglas de ejemplo.')+'</p>'+
+   lim("Criptomonedas sobre activos",crypto/tot,"Máximo "+nf1.format(lc)+"%",crypto/tot<=lc/100)+
    lim("Bitcoin dentro de cripto",crypto?btc/crypto:null,"Mínimo 50%",crypto?btc/crypto>=0.5:true)+
    lim("Mayor clase: "+big[0],big[1]/tot,"Máximo 45% en una sola clase",big[1]/tot<=0.45)+
    (USER.demo?'':'<p class="sub" style="margin-top:10px">Con datos parciales, estos porcentajes describen solo las cuentas cargadas, no tu patrimonio completo.</p>')+'</section>'+
@@ -497,7 +501,7 @@ function stopSala(){if(sala){sala.dispose();sala=null;}}
 // Todo lo que muestra la oficina sale de los mismos datos que el resto del tablero.
 function officeData(){
   var tot=assets()||1,cls=group("cls"),n=FLOW.m.length-1,i=FLOW.ingreso[n]||0,sav=i-(FLOW.esencial[n]||0)-(FLOW.discrecional[n]||0)-(FLOW.fiscal[n]||0);
-  var isTax=function(a){return /impuesto|fiscal/i.test(a.use+a.n);};
+  var isTax=function(a){return a.role==="tax";};
   var cash=sum(ACCOUNTS.filter(function(a){return a.cls==="Efectivo"&&!isTax(a);}),function(a){return a.aud;}),rsv=sum(ACCOUNTS.filter(isTax),function(a){return a.aud;});
   var hist=NW_HIST.slice(),d=net()-(hist[hist.length-2]||net());
   var conn={};ACCOUNTS.forEach(function(a){var k=a.n.split(":")[0];if(!conn[k]||a.age>conn[k].age)conn[k]={n:k,age:a.age};});
@@ -656,7 +660,7 @@ V.decisiones=function(){
   '<section class="panel"><h2>Historial de acciones y autorizaciones</h2><div class="scroll"><table><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Resultado</th></tr>'+hist+'</table></div></section>';
 };
 V.fiscal=function(){
-  var rsv=sum(ACCOUNTS.filter(function(a){return /impuesto|fiscal/i.test(a.use+a.n);}),function(a){return a.aud;});
+  var rsv=sum(ACCOUNTS.filter(function(a){return a.role==="tax";}),function(a){return a.aud;});
   return '<div class="sim">Fechas de ejemplo para mostrar el formato. El calendario real se arma con tu residencia fiscal y se valida con un profesional.</div>'+
   '<section class="panel"><h2>Calendario fiscal</h2><p class="sub">Próximos 12 meses, por jurisdicción.</p><div class="scroll"><table><tr><th>Fecha</th><th>Jurisdicción</th><th>Obligación</th><th>Estado</th></tr>'+
   FISCAL.map(function(f){return '<tr><td class="num" style="white-space:nowrap">'+f.d+'</td><td>'+zoneName(f.j)+'</td><td>'+esc(f.t)+'</td><td>'+(f.s==="appr"?pill("Requiere confirmación","warn","▲"):pill("Programado","idle","◷"))+'</td></tr>';}).join("")+'</table></div></section>'+
@@ -695,6 +699,115 @@ V.sistema=function(){
    [["done","1. Prototipo","Pantallas y agentes con datos de ejemplo"],["done","2. Base y conector","Base de datos, conector MCP y tablero en vivo"],["now","3. Datos reales","Kraken sincronizado y vigilancia diaria"],["","4. Más agentes","Uno por vez, midiendo utilidad y costo"],["done","5. Oficina 3D","Nueve salas por área, navegables"],["","6. Otros usuarios","Cuentas separadas y revisión regulatoria"]].map(function(s){return '<div class="step '+s[0]+'"><b>'+s[1]+'</b><span>'+s[2]+'</span></div>';}).join("")+'</div></section>';
 };
 
+/* ---------- plan: reservas, objetivo y ahorro ---------- */
+var ROLE_HELP={daily:"Para vivir. No se invierte.",tax:"Apartado para impuestos. No se invierte.",emergency:"Para imprevistos, hasta el monto que definas.",goal:"Mudanza, terreno u otra meta con fecha. No se invierte en acciones ni cripto.",invest:"Lo invertido y el efectivo listo para invertir.",none:"Falta decidir para qué es. No cuenta como invertible."};
+var MIXABLE=["ETF renta variable","Acciones","Renta fija"];
+function monthNow(){return today().slice(0,7);}
+function monthName(m){var s=new Intl.DateTimeFormat("es-AR",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(m+"-01T00:00:00Z"));return s.charAt(0).toUpperCase()+s.slice(1);}
+function numOr(v){return v===""||v===null||v===undefined?null:Number(v);}
+function meter(share,label){return '<div class="bar-track" role="img" aria-label="'+esc(label)+'" style="margin:8px 0"><div class="bar-fill" style="width:'+(Math.max(0,Math.min(1,share))*100).toFixed(1)+'%"></div></div>';}
+function planDraft(){
+  if(!state.pdraft){var c=PLAN.draft||PLAN.config;state.pdraft={emergency:c.emergency,cryptoCap:c.cryptoCap,saving:c.saving,mix:c.mix.map(function(m){return {name:m.name,pct:m.pct};})};}
+  return state.pdraft;
+}
+function planForm(){
+  var d=planDraft(),v=function(x){return x===null||x===undefined?"":esc(x);},tot=sum(d.mix,function(m){return Number(m.pct)||0;});
+  return '<section class="panel" style="margin-bottom:16px"><h2>Tus objetivos</h2><p class="sub">'+(PLAN.draft?'Claude propuso estos valores. Cambiá lo que quieras y confirmalos.':'Dejá vacío lo que todavía no quieras definir.')+' Los montos van en AUD.</p>'+
+  '<form id="planForm" class="tform"><label>Reserva de emergencia, AUD<input id="pf-emergency" type="number" min="0" step="any" inputmode="decimal" value="'+v(d.emergency)+'"></label>'+
+  '<label>Ahorro por mes, AUD<input id="pf-saving" type="number" min="0" step="any" inputmode="decimal" value="'+v(d.saving)+'"></label>'+
+  '<label>Máximo en cripto, % del total<input id="pf-cryptoCap" type="number" min="0" max="100" step="any" inputmode="decimal" value="'+v(d.cryptoCap)+'"></label>'+
+  '<div class="wide"><b style="font-weight:600">Reparto de ETF y acciones</b><p class="sub" style="margin:2px 0 8px">Los porcentajes tienen que sumar 100. Van sumando <span class="num" id="pf-sum">'+nf1.format(tot)+'</span>.</p>'+
+  d.mix.map(function(m,i){return '<div class="prow"><input data-mix="'+i+'" data-f="name" maxlength="60" required aria-label="Nombre del grupo '+(i+1)+'" placeholder="Ej.: Mundo" value="'+esc(m.name)+'"><input data-mix="'+i+'" data-f="pct" type="number" min="0" max="100" step="any" required aria-label="Porcentaje del grupo '+(i+1)+'" placeholder="%" value="'+v(m.pct)+'"><button type="button" class="btn small" data-mixdel="'+i+'" aria-label="Quitar el grupo '+(i+1)+'">Quitar</button></div>';}).join("")+
+  (d.mix.length<8?'<button type="button" class="btn small" data-mixadd>Agregar grupo</button>':'')+'</div>'+
+  '<div class="wide tform-acts"><button class="btn primary" type="submit">'+(PLAN.draft?'Confirmar objetivos':'Guardar objetivos')+'</button>'+(PLAN.draft?'<button type="button" class="btn" data-plandiscard>Descartar propuesta</button>':PLAN.confirmed?'<button type="button" class="btn" data-planclose>Cerrar</button>':'')+'<span id="pf-msg" role="status"></span></div></form></section>';
+}
+function posForm(a){
+  var rows=state.posdraft||(state.posdraft=(a.pos.length?a.pos:[{name:"",grp:"",amount:""}]).map(function(p){return {name:p.name,grp:p.grp,amount:p.amount};}));
+  var names=PLAN.config.mix.map(function(m){return m.name;}).concat([PLAN.outside]);
+  return '<form id="posForm" class="tform" data-id="'+a.id+'"><div class="wide"><p class="sub" style="margin:0 0 8px">Valor de cada posición en '+esc(a.cur)+'. El saldo de la cuenta se reparte en esa proporción.</p>'+
+  rows.map(function(p,i){return '<div class="prow pos"><input data-pos="'+i+'" data-f="name" maxlength="60" required aria-label="Nombre de la posición '+(i+1)+'" placeholder="Nombre" value="'+esc(p.name)+'"><select data-pos="'+i+'" data-f="grp" aria-label="Grupo de la posición '+(i+1)+'">'+optList(names,names.indexOf(p.grp)>=0?p.grp:PLAN.outside)+'</select><input data-pos="'+i+'" data-f="amount" type="number" min="0" step="any" required aria-label="Valor de la posición '+(i+1)+'" placeholder="'+esc(a.cur)+'" value="'+esc(p.amount)+'"><button type="button" class="btn small" data-posdel="'+i+'" aria-label="Quitar la posición '+(i+1)+'">Quitar</button></div>';}).join("")+
+  '<button type="button" class="btn small" data-posadd>Agregar posición</button></div><div class="wide tform-acts"><button class="btn primary" type="submit">Guardar posiciones</button><button type="button" class="btn" data-posclose>Cerrar</button><span id="ps-msg" role="status"></span></div></form>';
+}
+function roleTable(){
+  var keys=["daily","tax","emergency","goal","invest"],acc=ACCOUNTS.slice().sort(function(a,b){return (a.role==="none"?0:1)-(b.role==="none"?0:1)||b.aud-a.aud;});
+  return '<section class="panel" style="margin-top:16px"><h2>Para qué es cada cuenta</h2><p class="sub">Lo que elijas acá separa lo reservado de lo invertible. “Automático” lo deduce del uso que cargaste.</p><div class="scroll"><table><tr><th>Cuenta</th><th class="r">En '+state.base+'</th><th>Destino</th></tr>'+
+  acc.map(function(a){return '<tr><td><b style="font-weight:600">'+esc(a.n)+'</b>'+(a.use?'<br><span style="color:var(--muted);font-size:13px">'+esc(a.use)+'</span>':'')+'</td><td class="r num">'+(a.age>=NO_DATA?"–":money(a.aud))+'</td><td><select data-role="'+a.id+'" aria-label="Destino de '+esc(a.n)+'"><option value="">'+(a.roleSet?'Automático':'Automático: '+esc(PLAN.roles[a.role]))+'</option>'+keys.map(function(k){return '<option value="'+k+'"'+(a.roleSet&&a.role===k?' selected':'')+'>'+esc(PLAN.roles[k])+'</option>';}).join("")+'</select></td></tr>';}).join("")+
+  '</table></div><p class="sub" id="role-msg" role="status" style="margin:8px 0 0"></p></section>';
+}
+function mixPanel(){
+  var m=PLAN.calc.mix,cr=PLAN.calc.crypto,cfg=PLAN.config,det=ACCOUNTS.filter(function(a){return a.role==="invest"&&MIXABLE.indexOf(a.cls)>=0&&a.aud>0;});
+  var dif=function(v){return Math.abs(v)<1?'<span>En objetivo</span>':v<0?'Faltan '+money(-v):'Sobran '+money(v);};
+  var body=!cfg.mix.length?emptyBox('Definí el reparto que buscás en Tus objetivos.'):!m.total?emptyBox('Falta detallar qué hay en tus cuentas de inversión.'):
+    '<div class="scroll"><table><tr><th>Grupo</th><th class="r">Objetivo</th><th class="r">Hoy</th><th class="r">Valor</th><th class="r">Diferencia</th></tr>'+m.rows.map(function(r){return '<tr><td>'+esc(r.name)+'</td><td class="r num">'+pct(r.pct/100)+'</td><td class="r num">'+pct(r.share)+'</td><td class="r num nw">'+money(r.aud)+'</td><td class="r nw">'+dif(r.diff)+'</td></tr>';}).join("")+
+    (m.outside>0.5?'<tr><td>'+esc(PLAN.outside)+'</td><td class="r num">'+pct(0)+'</td><td class="r num">'+pct(m.outside/m.total)+'</td><td class="r num nw">'+money(m.outside)+'</td><td class="r nw">'+dif(m.outside)+'</td></tr>':'')+'</table></div>'+
+    (m.next?'<p class="sub" style="margin:10px 0 0">El grupo más atrasado es <b>'+esc(m.next)+'</b>: poner ahí el próximo aporte acerca la cartera al objetivo sin vender.</p>':'');
+  return '<section class="panel"><h2>Objetivo contra cartera real</h2><p class="sub">Solo ETF, acciones y renta fija invertibles.</p>'+body+
+  (m.undetailed>0.5?'<p class="sub" style="margin:10px 0 0">'+money(m.undetailed)+' todavía sin detallar, fuera de esta comparación.</p>':'')+
+  det.map(function(a){return '<div class="limit"><span>'+esc(a.n)+'<br><span class="sub">'+(a.pos.length?a.pos.length+(a.pos.length===1?' posición':' posiciones')+', cargadas el '+new Date(a.posAt).toLocaleDateString("es-AR"):'Sin detallar')+'</span></span><button type="button" class="btn small" data-posopen="'+a.id+'">'+(a.pos.length?'Actualizar':'Detallar')+'</button></div>'+(state.posFor===a.id?posForm(a):'');}).join("")+
+  '<div class="limit"><span>Cripto sobre el total<br><span class="sub">'+(cr.cap===null?'Sin tope definido':'Máximo '+nf1.format(cr.cap)+'%')+'</span></span><span style="text-align:right"><span class="num">'+pct(cr.share)+'</span><br>'+(cr.cap===null?pill("Sin tope","idle"):cr.room>=0?pill("Dentro del tope","good","✓"):pill("Se pasa por "+money(-cr.room),"warn","▲"))+'</span></div></section>';
+}
+function savingPanel(){
+  var S=PLAN.saving,goal=PLAN.config.saving,now=monthNow(),cur=S.filter(function(r){return r.month===now;})[0],d=state.sdraft||{month:now,amount:""};
+  var head=cur?'<div class="v num" style="font-size:26px">'+money(cur.amount)+'</div>'+(goal?meter(cur.amount/goal,"Ahorro del mes sobre la meta")+'<p class="sub" style="margin:0">'+(cur.amount>=goal?'Llegaste a la meta de '+money(goal)+'.':'Faltan '+money(goal-cur.amount)+' para la meta de '+money(goal)+'.')+'</p>':'<p class="sub" style="margin:0">Sin meta mensual definida.</p>')
+    :'<p style="margin:0">Todavía no hay ahorro registrado este mes.'+(goal?' La meta es '+money(goal)+'.':'')+'</p>';
+  return '<section class="panel"><h2>Ahorro de '+monthName(now).toLowerCase()+'</h2><p class="sub">Ingreso menos gastos y reserva fiscal. Se calcula con tus movimientos; mientras no los importes, cargalo a mano.</p>'+head+
+  '<form id="savForm" class="tform" style="margin-top:14px"><label>Mes<input id="sv-month" type="month" max="'+now+'" required value="'+esc(d.month)+'"></label><label>Cuánto ahorraste, AUD<input id="sv-amount" type="number" step="any" inputmode="decimal" required value="'+esc(d.amount)+'"></label><div class="wide tform-acts"><button class="btn primary" type="submit">Guardar ahorro</button><span id="sv-msg" role="status"></span></div></form>'+
+  (S.length?'<div class="scroll" style="margin-top:12px"><table><tr><th>Mes</th><th class="r">Ahorro</th><th>Origen</th><th></th></tr>'+S.map(function(r){return '<tr><td>'+monthName(r.month)+'</td><td class="r num nw">'+money(r.amount)+'</td><td>'+(r.source==="a mano"?"A mano":"Movimientos")+'</td><td class="r">'+(r.source==="a mano"?'<button type="button" class="btn small" data-savdel="'+r.month+'" aria-label="Borrar el ahorro de '+monthName(r.month)+'">Borrar</button>':'')+'</td></tr>';}).join("")+'</table></div>':'')+'</section>';
+}
+V.plan=function(){
+  if(!ACCOUNTS.length)return '<section class="panel"><h2>Plan</h2>'+emptyBox('Agregá tus cuentas para separar lo reservado de lo invertible.')+'</section>';
+  var c=PLAN.calc,e=c.emergency,kept=c.by.daily+c.by.tax+c.by.goal+c.by.emergency-e.surplus,open=PLAN.draft||!PLAN.confirmed||state.planEdit;
+  var rows=["daily","tax","emergency","goal","none"].filter(function(k){return c.by[k]>0.5||k==="emergency";}).map(function(k){
+    var extra=k!=="emergency"?"":e.target===null?'<br><span class="sub">Sin monto objetivo</span>':meter(e.target?e.have/e.target:1,"Reserva de emergencia sobre su objetivo")+'<span class="sub">'+(e.missing?'Faltan '+money(e.missing)+' para '+money(e.target):'Completa'+(e.surplus?', con '+money(e.surplus)+' de más':''))+'</span>';
+    return '<div class="limit"><span style="flex:1">'+esc(PLAN.roles[k])+'<br><span class="sub">'+ROLE_HELP[k]+'</span>'+extra+'</span><span class="num nw">'+money(c.by[k])+'</span></div>';}).join("");
+  return (PLAN.draft||!PLAN.confirmed?'':'<p style="margin:0 0 14px"><button type="button" class="btn" data-planedit>Cambiar objetivos</button></p>')+
+  (PLAN.draft&&!PLAN.confirmed?'<div class="sim">Las comparaciones usan objetivos propuestos. Son una guía hasta que los confirmes.</div>':'')+
+  '<div class="grid g-4" style="margin-bottom:16px">'+
+   '<div class="tile"><div class="k">Reservado</div><div class="v">'+money(kept)+'</div><div class="d">Gasto diario, impuestos, emergencia y metas</div></div>'+
+   '<div class="tile"><div class="k">Para invertir hoy</div><div class="v">'+money(c.ready)+'</div><div class="d">'+(e.missing?'Primero faltan '+money(e.missing)+' de reserva':'Efectivo libre de reservas')+'</div></div>'+
+   '<div class="tile"><div class="k">Ya invertido</div><div class="v">'+money(c.invested)+'</div><div class="d">ETF, acciones y cripto</div></div>'+
+   '<div class="tile"><div class="k">Sin asignar</div><div class="v">'+money(c.by.none)+'</div><div class="d">'+(c.by.none>0.5?'Elegí su destino más abajo':'Todo tiene destino')+'</div></div></div>'+
+  (open?planForm():'')+
+  '<div class="grid g-2"><section class="panel"><h2>Dinero que no se invierte</h2>'+rows+'</section>'+savingPanel()+'</div>'+
+  '<div style="margin-top:16px">'+mixPanel()+'</div>'+roleTable();
+};
+// Clics, cambios y envíos de la pantalla Plan. Devuelven true si el evento era suyo.
+function planSend(body,msg,done,fail){send("/api/plan","POST",body,msg,done||function(){},fail||function(){});}
+function planClick(t){
+  var b=t.closest("[data-mixadd],[data-mixdel],[data-plandiscard],[data-planclose],[data-planedit],[data-posopen],[data-posadd],[data-posdel],[data-posclose],[data-savdel]");if(!b)return false;
+  var d=b.dataset;
+  if("savdel" in d){b.disabled=true;planSend({action:"saving",month:d.savdel,amount:null},document.getElementById("sv-msg"),null,function(){b.disabled=false;});return true;}
+  if("plandiscard" in d){b.disabled=true;planSend({action:"discard"},document.getElementById("pf-msg"),function(){state.pdraft=null;},function(){b.disabled=false;});return true;}
+  if("mixadd" in d)planDraft().mix.push({name:"",pct:""});
+  else if("mixdel" in d)planDraft().mix.splice(+d.mixdel,1);
+  else if("planedit" in d){state.planEdit=!state.planEdit;state.pdraft=null;}
+  else if("planclose" in d){state.planEdit=false;state.pdraft=null;}
+  else if("posopen" in d){state.posFor=state.posFor===d.posopen?null:d.posopen;state.posdraft=null;}
+  else if("posclose" in d){state.posFor=null;state.posdraft=null;}
+  else if("posadd" in d)state.posdraft.push({name:"",grp:"",amount:""});
+  else if("posdel" in d)state.posdraft.splice(+d.posdel,1);
+  render();
+  var f="mixadd" in d?document.querySelector('[data-mix="'+(state.pdraft.mix.length-1)+'"]'):"posadd" in d?document.querySelector('[data-pos="'+(state.posdraft.length-1)+'"]'):null;if(f)f.focus();
+  return true;
+}
+function planInput(t){
+  if(t.closest("#planForm")){var d=planDraft();
+    if(t.dataset.mix!==undefined){d.mix[+t.dataset.mix][t.dataset.f]=t.value;document.getElementById("pf-sum").textContent=nf1.format(sum(d.mix,function(m){return Number(m.pct)||0;}));}
+    else d[t.id.slice(3)]=t.value;return true;}
+  if(t.closest("#posForm")){state.posdraft[+t.dataset.pos][t.dataset.f]=t.value;return true;}
+  if(t.closest("#savForm")){state.sdraft={month:val("sv-month"),amount:val("sv-amount")};return true;}
+  return false;
+}
+function planSubmit(f){
+  var btn=f.querySelector("button[type=submit]"),again=function(){btn.disabled=false;};
+  if(f.id==="planForm"){var d=planDraft();btn.disabled=true;
+    planSend({action:"save",plan:{emergency:numOr(d.emergency),cryptoCap:numOr(d.cryptoCap),saving:numOr(d.saving),mix:d.mix.map(function(m){return {name:m.name,pct:numOr(m.pct)};})}},document.getElementById("pf-msg"),function(){state.pdraft=null;state.planEdit=false;},again);return true;}
+  if(f.id==="posForm"){btn.disabled=true;
+    planSend({action:"positions",id:f.dataset.id,rows:state.posdraft.map(function(p){return {name:p.name,grp:p.grp||PLAN.outside,amount:numOr(p.amount)};})},document.getElementById("ps-msg"),function(){state.posFor=null;state.posdraft=null;},again);return true;}
+  if(f.id==="savForm"){btn.disabled=true;planSend({action:"saving",month:val("sv-month"),amount:numOr(val("sv-amount"))},document.getElementById("sv-msg"),function(){state.sdraft=null;},again);return true;}
+  return false;
+}
+
 /* ---------- render ---------- */
 function current(){var h=(location.hash||"").replace("#","");return V[h]?h:"resumen";}
 function render(){
@@ -712,6 +825,7 @@ function render(){
 document.getElementById("base").addEventListener("change",function(e){state.base=e.target.value;render();});
 document.getElementById("pause").addEventListener("click",function(){post("/api/pause",{paused:!state.paused});});
 document.getElementById("view").addEventListener("click",function(e){
+  if(planClick(e.target))return;
   var st=e.target.closest("[data-agent]");
   if(st){pickAgent(st.dataset.agent);return;}
   var b=e.target.closest("[data-act]");
@@ -740,12 +854,17 @@ document.getElementById("view").addEventListener("click",function(e){
   if(cx){cx.disabled=true;post("/api/tasks/"+cx.dataset.cancel,{});}
 });
 document.getElementById("view").addEventListener("input",function(e){
+  if(planInput(e.target))return;
   if(e.target.closest("#balForm")){state.bdraft={nat:val("bf-nat"),date:val("bf-date"),aud:val("bf-aud")};return;}
   if(e.target.closest("#accForm")){
     if(e.target.id==="af-name"){var bk=BANKS.filter(function(b){return b.n===val("af-name");})[0];if(bk){setVal("af-kind",bk.k);setVal("af-zone",bk.z);setVal("af-cur",bk.c);setVal("af-cls",bk.cl||"Efectivo");}}
     state.adraft={name:val("af-name"),kind:val("af-kind"),zone:val("af-zone"),cur:val("af-cur"),cls:val("af-cls"),use:val("af-use"),nat:val("af-nat"),date:val("af-date"),aud:val("af-aud")};return;}
   if(!e.target.closest("#taskForm"))return;
   state.draft={to:val("tf-to"),pr:val("tf-pr"),title:val("tf-title"),detail:val("tf-detail")};
+});
+document.getElementById("view").addEventListener("change",function(e){
+  var s=e.target;if(s.dataset.role===undefined)return;s.disabled=true;
+  planSend({action:"role",id:s.dataset.role,role:s.value||null},document.getElementById("role-msg"),null,function(){s.disabled=false;});
 });
 document.getElementById("view").addEventListener("focusout",function(){setTimeout(function(){if(deferred&&!inForm()){deferred=false;render();}},0);});
 function val(id){var el=document.getElementById(id);return el?el.value:"";}
@@ -762,6 +881,7 @@ function send(url,method,body,msg,done,fail){
 }
 function inForm(){var a=document.activeElement;return !!(a&&a.closest&&a.closest("form"));}
 document.getElementById("view").addEventListener("submit",function(e){
+  if(planSubmit(e.target)){e.preventDefault();return;}
   if(e.target.id==="resetForm"){e.preventDefault();
     var rm=document.getElementById("resetMsg");if(val("resetConfirm").trim()!=="BORRAR"){rm.textContent="Escribí BORRAR, en mayúsculas, para confirmar.";return;}
     rm.textContent="Borrando…";
@@ -788,7 +908,7 @@ setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(e
 var lastJson="";
 function apply(d,json){
   var first=!lastJson;lastJson=json;
-  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;MONTHS=d.months;NW_HIST=d.nwHist;CONTRIB=d.contrib;FLOW=d.flow;PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
+  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;MONTHS=d.months;NW_HIST=d.nwHist;CONTRIB=d.contrib;FLOW=d.flow;PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
   if(AGENTS&&AGENTS.length===d.agents.length){d.agents.forEach(function(a,i){Object.assign(AGENTS[i],a);});}else{AGENTS=d.agents;}
   state.paused=d.paused;if(first&&FX[d.base])state.base=d.base;
   document.getElementById("demoBadge").hidden=!USER.demo;

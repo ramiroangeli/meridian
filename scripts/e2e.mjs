@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 28, tools.join(", "));
+check("lista de herramientas", tools.length === 32, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -196,6 +196,39 @@ if (process.env.E2E_RESET === "1") {
   const del = async (n) => (await fetch(BASE + "/api/accounts/" + (await find(n)).id, { method: "DELETE" })).status;
   check("no borra una cuenta con movimientos", (await del("Euro")) === 409);
   check("borra una cuenta cargada por error", (await del("Vacía")) === 200 && !(await find("Vacía")));
+  // ---------- plan: reservas, objetivo y ahorro ----------
+  const pl = (b) => post("/api/plan", b), P = async () => (await state()).plan;
+  const mix = [{ name: "Mundo", pct: 70 }, { name: "Tecnología", pct: 30 }], goals = { emergency: 1000, cryptoCap: 15, saving: 500, mix };
+  check("sin objetivos el plan está vacío", !(await P()).confirmed && (await P()).config.mix.length === 0);
+  const sg = await call("suggest_plan", { emergency: 900, mix });
+  let pv = await P();
+  check("el conector propone sin confirmar", !sg.err && !pv.confirmed && pv.draft.emergency === 900 && pv.config.emergency === 900, sg.text.slice(0, 80));
+  check("la propuesta también valida que sume 100", (await call("suggest_plan", { mix: [{ name: "Mundo", pct: 60 }] })).err);
+  check("rechaza un reparto que no suma 100", (await pl({ action: "save", plan: { ...goals, mix: [{ name: "Mundo", pct: 60 }] } })).status === 400);
+  check("rechaza montos negativos", (await pl({ action: "save", plan: { ...goals, emergency: -1 } })).status === 400);
+  check("el usuario confirma sus objetivos", (await pl({ action: "save", plan: goals })).ok && (await P()).confirmed && (await P()).draft === null);
+  await call("suggest_plan", { saving: 700 });
+  pv = await P();
+  check("una propuesta posterior no pisa lo confirmado", pv.config.saving === 500 && pv.draft.saving === 700 && pv.draft.emergency === 1000);
+  check("descartar la propuesta", (await pl({ action: "discard" })).ok && (await P()).draft === null && (await P()).config.saving === 500);
+  check("el efectivo sin uso claro no es invertible", (await find("Banco de prueba")).role === "none" && (await find("Kraken: BTC")).role === "invest");
+  check("marcar una cuenta como reserva", (await pl({ action: "role", id: bank.id, role: "emergency" })).ok);
+  pv = await P();
+  check("la reserva separa el excedente", near(pv.calc.emergency.have, 1600) && near(pv.calc.emergency.surplus, 600), JSON.stringify(pv.calc.emergency));
+  check("destino inválido rechazado", (await pl({ action: "role", id: bank.id, role: "otro" })).status === 400 && (await pl({ action: "role", id: "x", role: "tax" })).status === 404);
+  check("el conector asigna un destino", !(await call("set_account_role", { account: "Pesos", role: "daily" })).err && (await find("Pesos")).role === "daily");
+  check("el conector carga posiciones", !(await call("record_positions", { account: "Desde conector", positions: [{ name: "A", grp: "Mundo", amount: 13 }, { name: "B", grp: "Tecnología", amount: 52 }] })).err);
+  const mx = (await call("get_plan")).data.cartera;
+  check("compara la cartera con el objetivo", near(mx.rows[0].aud, 20) && near(mx.rows[0].diff, -50) && near(mx.rows[1].diff, 50) && mx.next === "Mundo", JSON.stringify(mx.rows));
+  check("no detalla posiciones de una cuenta de efectivo", (await pl({ action: "positions", id: bank.id, rows: [] })).status === 400);
+  const ym = new Date().toISOString().slice(0, 7);
+  check("carga el ahorro del mes", (await pl({ action: "saving", month: ym, amount: 420 })).ok && (await P()).saving[0].amount === 420);
+  check("rechaza un mes futuro", (await pl({ action: "saving", month: "2999-01", amount: 1 })).status === 400);
+  await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 100, currency: "EUR", kind: "income", external_id: "s1" }, { posted_on: "2026-10-06", amount: -40, currency: "EUR", kind: "expense", external_id: "s2" }] });
+  check("el ahorro de los movimientos se calcula en AUD", near((await P()).saving.find((x) => x.month === "2026-10").amount, 60 / (0.65 / 1.08)));
+  check("no importa una moneda sin cotización", (await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 1, currency: "CHF", kind: "income", external_id: "s3" }] })).err);
+  check("borra el ahorro cargado", (await pl({ action: "saving", month: ym, amount: null })).ok && !(await P()).saving.some((x) => x.month === ym));
+
   await post("/api/sync", {});
   const f2 = await state();
   check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 8 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);

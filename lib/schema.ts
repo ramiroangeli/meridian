@@ -171,6 +171,18 @@ export const SCHEMA: string[] = [
      primary key (user_id, asset))`,
   `alter table trading_positions add column if not exists quote text not null default 'AUD'`,
   `alter table trading_intents add column if not exists quote text not null default 'AUD'`,
+  // Plan: destino de cada cuenta, detalle de posiciones, objetivos y ahorro cargado a mano.
+  `alter table accounts add column if not exists role text`,
+  `alter table accounts add column if not exists positions jsonb not null default '[]'::jsonb`,
+  `alter table accounts add column if not exists positions_at timestamptz`,
+  `create table if not exists plans (
+     user_id uuid primary key references users(id) on delete cascade,
+     data jsonb, confirmed_at timestamptz,
+     draft jsonb, draft_at timestamptz)`,
+  `create table if not exists monthly_savings (
+     user_id uuid not null references users(id) on delete cascade,
+     month text not null, amount numeric not null,
+     primary key (user_id, month))`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist"];
+export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings"];

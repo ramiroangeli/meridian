@@ -4,6 +4,7 @@ import { evaluate, type Alert } from "./rules";
 import { stepMandates } from "./trading";
 import { reconcileLive } from "./live";
 import { KRAKEN_CONN, refreshArs } from "./accounts";
+import { roleOf } from "./plan-calc";
 import { krakenConfigured, fetchKraken, fxPerAud, priceAud, assetClass, clearTickerCache, FIAT, type OpenOrder } from "./kraken";
 
 const MAX_SYSTEM_TASKS_PER_DAY = 10;
@@ -94,8 +95,7 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
                               (select aud::float8 from price_history where asset=$1 and day <= current_date - 7 order by day desc limit 1) as week`, [asset]);
     if (p[0].now) prices.push({ asset, now: p[0].now, weekAgo: p[0].week });
   }
-  const isTax = (a: any) => /impuesto|fiscal/i.test(a.purpose + " " + a.name);
-  const taxAccs = accs.filter(isTax);
+  const taxAccs = accs.filter((a) => roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role }) === "tax");
   const alerts: Alert[] = evaluate({
     now: Date.now(),
     accounts: accs.map((a) => ({ name: a.name, asOf: a.as_of ? new Date(a.as_of).getTime() : null })),
@@ -124,7 +124,7 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
 export async function startReal() {
   const u = await currentUser();
   if (!u.demo) return false;
-  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status"])
+  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
     await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q("update agents set implemented=false where user_id=$1", [u.id]);
   await q("update users set demo=false, paused=false, name='Mi cuenta' where id=$1", [u.id]);

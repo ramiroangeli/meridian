@@ -1,6 +1,8 @@
 import { q, currentUser } from "./db";
 import { tradingState } from "./trading";
 import { KRAKEN_CONN } from "./accounts";
+import { planView, TX_AUD } from "./plan";
+import { roleOf } from "./plan-calc";
 
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const mes = (ym: string) => MES[Number(ym.slice(5, 7)) - 1];
@@ -22,7 +24,7 @@ export function rel(d: Date | null, none: string): string {
 
 export async function latestBalances(uid: string) {
   return q(
-    `select a.id, a.name, a.kind, a.zone, a.currency, a.asset_class, a.purpose, a.connection,
+    `select a.id, a.name, a.kind, a.zone, a.currency, a.asset_class, a.purpose, a.connection, a.role, a.positions, a.positions_at,
             b.native_amount::float8 as native_amount, b.base_amount::float8 as base_amount, b.as_of, b.source
        from accounts a
        left join lateral (select * from balances where account_id = a.id order by as_of desc limit 1) b on true
@@ -46,8 +48,9 @@ export async function buildState() {
     latestBalances(uid),
     q("select name, zone, base_amount::float8 as amount, note from liabilities where user_id=$1", [uid]),
     q("select month, net::float8 as net, contributions::float8 as c from net_worth_history where user_id=$1 order by month desc limit 12", [uid]),
-    q(`select substr(posted_on,1,7) as m, kind, essential, sum(amount)::float8 as total
-         from transactions where user_id=$1 group by 1,2,3 order by 1`, [uid]),
+    q(`select substr(t.posted_on,1,7) as m, t.kind, t.essential, sum(${TX_AUD})::float8 as total
+         from transactions t left join fx_rates f on f.user_id=t.user_id and f.currency=t.currency
+        where t.user_id=$1 group by 1,2,3 order by 1`, [uid]),
     agentRows(uid),
     q("select * from proposals where user_id=$1 and status='pending' order by case level when 'urg' then 0 when 'rev' then 1 when 'sum' then 2 else 3 end, created_at", [uid]),
     q("select at, actor, action, result from events where user_id=$1 order by at desc limit 60", [uid]),
@@ -79,12 +82,15 @@ export async function buildState() {
     accounts: accs.map((a) => ({
       id: a.id, manual: a.connection !== KRAKEN_CONN, src: a.source ?? "", n: a.name, type: a.kind, zone: a.zone, cur: a.currency, nat: a.native_amount, aud: a.base_amount ?? 0,
       cls: a.asset_class, use: a.purpose, conn: a.connection,
+      role: roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role }), roleSet: !!a.role,
+      pos: a.positions ?? [], posAt: a.positions_at,
       age: a.as_of ? Math.max(0, Math.round((Date.now() - new Date(a.as_of).getTime()) / 60000)) : 999999,
     })),
     liabs: liabs.map((l) => ({ n: l.name, zone: l.zone, aud: l.amount, note: l.note })),
     months: h.map((r) => mes(r.month)),
     nwHist: h.map((r) => r.net),
     contrib: h.map((r) => r.c),
+    plan: await planView(uid, accs),
     trading: await tradingState(uid),
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
     flow: {
