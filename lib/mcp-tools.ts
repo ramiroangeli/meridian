@@ -7,7 +7,6 @@ import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
 import { planInput, positionsInput, roleInput, planView, suggestPlan, setRole, setPositions } from "./plan";
 import { panelView } from "./panel";
-import { businessInput, recordBusiness, businesses } from "./business";
 import { roleOf, ROLE_NAMES, OUTSIDE } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
@@ -72,24 +71,6 @@ export function registerTools(server: any) {
   }, async () => {
     const u = await currentUser();
     return ok((await latestBalances(u.id)).map((a) => ({ cuenta: a.name, tipo: a.kind, pais: a.zone, moneda: a.currency, clase: a.asset_class, uso: a.purpose, destino: ROLE_NAMES[roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role })], conexion: a.connection, saldo_original: a.native_amount, saldo_en_base: a.base_amount, ultimo_dato: rel(a.as_of, "sin datos") })));
-  });
-
-  server.registerTool("get_businesses", {
-    title: "Negocios",
-    description: "Negocios del usuario, separados de lo personal: invertido, ingresos, gastos, resultado y cuánto se recuperó. Nada de esto suma al patrimonio; el dinero del negocio puede estar dentro de los saldos personales.",
-    inputSchema: z.object({}),
-  }, async () => ok(await businesses((await currentUser()).id)));
-
-  server.registerTool("record_business", {
-    title: "Actualizar negocio",
-    description: "Registra los totales acumulados de un negocio a una fecha, o lo crea. Usá solo datos que el usuario haya dado o confirmado. No cambia saldos ni patrimonio.",
-    inputSchema: businessInput,
-  }, async (a: any) => {
-    const u = await currentUser();
-    if (u.paused) return fail(PAUSED);
-    try { await recordBusiness(u.id, "Claude", businessInput.parse(a)); }
-    catch (e) { if (e instanceof AccountError) return fail(e.message); throw e; }
-    return ok((await businesses(u.id)).find((b) => b.name.toLowerCase() === a.name.trim().toLowerCase()));
   });
 
   server.registerTool("list_transactions", {
