@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 35, tools.join(", "));
+check("lista de herramientas", tools.length === 33, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -198,28 +198,21 @@ if (process.env.E2E_RESET === "1") {
   check("borra una cuenta cargada por error", (await del("Vacía")) === 200 && !(await find("Vacía")));
   // ---------- plan: reservas, objetivo y ahorro ----------
   const pl = (b) => post("/api/plan", b), P = async () => (await state()).plan;
-  const mix = [{ name: "Mundo", pct: 70 }, { name: "Tecnología", pct: 30 }], goals = { emergency: 1000, cryptoCap: 15, saving: 500, mix };
-  check("sin objetivos el plan está vacío", !(await P()).confirmed && (await P()).config.mix.length === 0);
-  const sg = await call("suggest_plan", { emergency: 900, mix });
+  const goal = { amount: 800, from: "2026-09", to: "2026-11" };
   let pv = await P();
-  check("el conector propone sin confirmar", !sg.err && !pv.confirmed && pv.draft.emergency === 900 && pv.config.emergency === 900, sg.text.slice(0, 80));
-  check("la propuesta también valida que sume 100", (await call("suggest_plan", { mix: [{ name: "Mundo", pct: 60 }] })).err);
-  check("rechaza un reparto que no suma 100", (await pl({ action: "save", plan: { ...goals, mix: [{ name: "Mundo", pct: 60 }] } })).status === 400);
-  check("rechaza montos negativos", (await pl({ action: "save", plan: { ...goals, emergency: -1 } })).status === 400);
-  check("el usuario confirma sus objetivos", (await pl({ action: "save", plan: goals })).ok && (await P()).confirmed && (await P()).draft === null);
-  await call("suggest_plan", { saving: 700 });
-  pv = await P();
-  check("una propuesta posterior no pisa lo confirmado", pv.config.saving === 500 && pv.draft.saving === 700 && pv.draft.emergency === 1000);
-  check("descartar la propuesta", (await pl({ action: "discard" })).ok && (await P()).draft === null && (await P()).config.saving === 500);
+  check("sin meta de ahorro ni pedidos de confirmar", pv.extra === null && pv.draft === null && pv.config.mix.length === 0);
+  check("rechaza una meta en cero, con período invertido o mes inválido", (await pl({ action: "goal", goal: { ...goal, amount: 0 } })).status === 400 && (await pl({ action: "goal", goal: { ...goal, to: "2026-01" } })).status === 400 && (await pl({ action: "goal", goal: { ...goal, from: "2026-13" } })).status === 400);
+  check("el usuario pone y quita la meta", (await pl({ action: "goal", goal })).ok && (await P()).extra.amount === 800 && (await pl({ action: "goal", goal: null })).ok && (await P()).extra === null);
+  check("el conector guarda la meta que pidió el usuario", !(await call("set_saving_goal", goal)).err && (await P()).extra.saved === null);
   check("el efectivo sin uso claro no es invertible", (await find("Banco de prueba")).role === "none" && (await find("Kraken: BTC")).role === "invest");
   check("marcar una cuenta como reserva", (await pl({ action: "role", id: bank.id, role: "emergency" })).ok);
   pv = await P();
-  check("la reserva separa el excedente", near(pv.calc.emergency.have, 1600) && near(pv.calc.emergency.surplus, 600), JSON.stringify(pv.calc.emergency));
+  check("el efectivo se separa por destino", near(pv.calc.segments.find((x) => x.name === "Reserva de emergencia").aud, 1600) && near(pv.calc.segments.reduce((t, x) => t + x.aud, 0), pv.calc.total), JSON.stringify(pv.calc.segments));
   check("destino inválido rechazado", (await pl({ action: "role", id: bank.id, role: "otro" })).status === 400 && (await pl({ action: "role", id: "x", role: "tax" })).status === 404);
   check("el conector asigna un destino", !(await call("set_account_role", { account: "Pesos", role: "daily" })).err && (await find("Pesos")).role === "daily");
-  check("el conector carga posiciones", !(await call("record_positions", { account: "Desde conector", positions: [{ name: "A", grp: "Mundo", amount: 13 }, { name: "B", grp: "Tecnología", amount: 52 }] })).err);
-  const mx = (await call("get_plan")).data.cartera;
-  check("compara la cartera con el objetivo", near(mx.rows[0].aud, 20) && near(mx.rows[0].diff, -50) && near(mx.rows[1].diff, 50) && mx.next === "Mundo", JSON.stringify(mx.rows));
+  check("el conector carga posiciones", !(await call("record_positions", { account: "Desde conector", positions: [{ name: "A", amount: 13 }, { name: "B", amount: 52 }] })).err);
+  const mx = (await call("get_plan")).data.etf_y_acciones;
+  check("muestra el reparto real por posición", mx.length === 2 && mx[0].name === "B" && near(mx[0].aud, 80) && near(mx[0].share, 0.8), JSON.stringify(mx));
   check("no detalla posiciones de una cuenta de efectivo", (await pl({ action: "positions", id: bank.id, rows: [] })).status === 400);
   // ---------- panel de inicio ----------
   const st = await state(), dash = st.panel, all = st.accounts, last = dash.monthly.months.length - 1;
@@ -238,14 +231,11 @@ if (process.env.E2E_RESET === "1") {
   check("rechaza un mes futuro", (await pl({ action: "saving", month: "2999-01", amount: 1 })).status === 400);
   await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 100, currency: "EUR", kind: "income", external_id: "s1" }, { posted_on: "2026-10-06", amount: -40, currency: "EUR", kind: "expense", external_id: "s2" }] });
   check("el ahorro de los movimientos se calcula en AUD", near((await P()).saving.find((x) => x.month === "2026-10").amount, 60 / (0.65 / 1.08)));
+  const ex = (await P()).extra, wanted = (await P()).saving.filter((x) => x.month >= goal.from && x.month <= goal.to).reduce((t, x) => t + x.amount, 0);
+  check("el ahorro extra suma los meses del período", near(ex.saved, wanted) && ex.saved > 0, JSON.stringify(ex));
   check("no importa una moneda sin cotización", (await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 1, currency: "CHF", kind: "income", external_id: "s3" }] })).err);
-  // ---------- negocio aparte (datos inventados) ----------
-  const biz = { name: "Negocio X", as_of: "2026-10-01", invested: 1000, income: 600, expenses: [{ name: "Seguro", amount: 100 }], source: src }, bz = (b) => post("/api/business", { ...biz, ...b }), B = async () => (await state()).businesses[0];
   const nw0 = (await call("get_overview")).data.patrimonio_neto;
-  check("crea un negocio", (await bz({ units: 2 })).ok && near((await B()).calc.net, 500) && near((await B()).calc.recovered, 0.5) && (await B()).units === 2);
-  check("el conector lo actualiza sin perder lo que no indica", !(await call("record_business", { ...biz, name: "negocio x", as_of: "2026-11-01", income: 900 })).err && (await state()).businesses.length === 1 && (await B()).units === 2 && near((await B()).calc.change.net, 300));
-  check("el negocio no cambia el patrimonio", (await call("get_overview")).data.patrimonio_neto === nw0 && (await call("get_businesses")).data.length === 1);
-  check("rechaza fecha futura, monto negativo y moneda sin cotización", (await bz({ as_of: "2999-01-01" })).status === 400 && (await bz({ income: -1 })).status === 400 && (await bz({ name: "Otro", currency: "CHF" })).status === 422);
+  check("un bien suma al patrimonio", (await post("/api/accounts", { account: { name: "Bien de prueba", kind: "Bien", zone: "AU", currency: "AUD", asset_class: "Otros bienes", purpose: "Venta estimada" }, balance: { native_amount: 1000, source: src, as_of: "2026-01-01T12:00:00Z" } })).ok && (await call("get_overview")).data.patrimonio_neto === nw0 + 1000);
   // ---------- importar Money Lover (datos inventados) ----------
   const now = new Date(), prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7).split("-").reverse().join("/");
   const mlHead = "Id\tFecha\tCategoria\tCantidad\tMoneda\tNota\tCuenta";
@@ -268,7 +258,9 @@ if (process.env.E2E_RESET === "1") {
 
   await post("/api/sync", {});
   const f2 = await state();
-  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 8 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 9 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+  check("un bien no genera avisos por antigüedad", !JSON.stringify(f2.tasks).includes("Bien de prueba"));
+  check("el bien se borra como cualquier cuenta", (await del("Bien de prueba")) === 200);
 
   // ---------- mandato de trading simulado ----------
   const tr = (b) => post("/api/trading", b);

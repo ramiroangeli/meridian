@@ -5,10 +5,9 @@ import { q, currentUser, logEvent } from "./db";
 import { latestBalances, agentRows, rel } from "./state";
 import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
-import { planInput, positionsInput, roleInput, planView, suggestPlan, setRole, setPositions } from "./plan";
+import { goalInput, positionsInput, roleInput, planView, setGoal, setRole, setPositions } from "./plan";
 import { panelView } from "./panel";
-import { businessInput, recordBusiness, businesses } from "./business";
-import { roleOf, ROLE_NAMES, OUTSIDE } from "./plan-calc";
+import { roleOf, ROLE_NAMES } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
 /*
@@ -72,24 +71,6 @@ export function registerTools(server: any) {
   }, async () => {
     const u = await currentUser();
     return ok((await latestBalances(u.id)).map((a) => ({ cuenta: a.name, tipo: a.kind, pais: a.zone, moneda: a.currency, clase: a.asset_class, uso: a.purpose, destino: ROLE_NAMES[roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role })], conexion: a.connection, saldo_original: a.native_amount, saldo_en_base: a.base_amount, ultimo_dato: rel(a.as_of, "sin datos") })));
-  });
-
-  server.registerTool("get_businesses", {
-    title: "Negocios",
-    description: "Negocios del usuario, separados de lo personal: invertido, ingresos, gastos, resultado y cuánto se recuperó. Nada de esto suma al patrimonio; el dinero del negocio puede estar dentro de los saldos personales.",
-    inputSchema: z.object({}),
-  }, async () => ok(await businesses((await currentUser()).id)));
-
-  server.registerTool("record_business", {
-    title: "Actualizar negocio",
-    description: "Registra los totales acumulados de un negocio a una fecha, o lo crea. Usá solo datos que el usuario haya dado o confirmado. No cambia saldos ni patrimonio.",
-    inputSchema: businessInput,
-  }, async (a: any) => {
-    const u = await currentUser();
-    if (u.paused) return fail(PAUSED);
-    try { await recordBusiness(u.id, "Claude", businessInput.parse(a)); }
-    catch (e) { if (e instanceof AccountError) return fail(e.message); throw e; }
-    return ok((await businesses(u.id)).find((b) => b.name.toLowerCase() === a.name.trim().toLowerCase()));
   });
 
   server.registerTool("list_transactions", {
@@ -399,24 +380,25 @@ export function registerPlanTools(server: any) {
   });
 
   server.registerTool("get_plan", {
-    title: "Plan: reservas, objetivo y ahorro",
-    description: "Cuánto dinero está reservado y cuánto es invertible, cartera real contra objetivo y ahorro por mes. Montos en AUD. Si 'confirmado' es false, los objetivos son una propuesta que el usuario todavía no aceptó.",
+    title: "Plan: reparto real y ahorro",
+    description: "Cuánto tiene el usuario y cómo está repartido hoy: por segmento, por destino del dinero y por posición. También el ahorro por mes y la meta de ahorro extra. Montos en AUD. El usuario no quiere porcentajes objetivo ni topes: describí lo que hay, sin medirlo contra un ideal.",
     inputSchema: z.object({}),
   }, async () => {
-    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs);
-    return ok({ confirmado: p.confirmed, objetivos: p.config, propuesta_pendiente: p.draft, por_destino: Object.fromEntries(Object.entries(p.calc.by).map(([k, v]) => [ROLE_NAMES[k as keyof typeof ROLE_NAMES], v])),
-      reserva_de_emergencia: p.calc.emergency, efectivo_para_invertir: p.calc.ready, ya_invertido: p.calc.invested, cripto: p.calc.crypto, cartera: p.calc.mix, ahorro_por_mes: p.saving,
-      posiciones: accs.filter((a) => a.positions?.length).map((a) => ({ cuenta: a.name, moneda: a.currency, cargadas: a.positions_at, detalle: a.positions })) });
+    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs), c = p.calc;
+    return ok({ total: c.total, efectivo: c.cash, invertido: c.invested, efectivo_para_invertir: c.ready, por_segmento: c.segments,
+      por_destino: Object.fromEntries(Object.entries(c.by).map(([k, v]) => [ROLE_NAMES[k as keyof typeof ROLE_NAMES], v])),
+      etf_y_acciones: c.holdings, ahorro_extra: p.extra, ahorro_por_mes: p.saving,
+      posiciones: accs.filter((a) => a.positions?.length).map((a) => ({ cuenta: a.name, moneda: a.currency, cargadas: a.positions_at, detalle: a.positions.map((x: any) => ({ nombre: x.name, valor: x.amount })) })) });
   });
 
-  server.registerTool("suggest_plan", {
-    title: "Proponer objetivos del plan",
-    description: "Deja objetivos propuestos para que el usuario los confirme o cambie en la pantalla Plan. No reemplaza los que ya confirmó. Lo que no indiques queda como está. Montos en AUD; los grupos de mix suman 100.",
-    inputSchema: planInput.partial(),
-  }, async (a: any) => {
+  server.registerTool("set_saving_goal", {
+    title: "Fijar el ahorro extra de un período",
+    description: "Guarda cuánto quiere ahorrar el usuario en total entre dos meses (AAAA-MM), en AUD. Usala solo con un monto y un período que el usuario pidió: no propongas metas por este medio.",
+    inputSchema: goalInput,
+  }, async (g: any) => {
     const u = await currentUser();
-    if (u.paused) return fail(PAUSED);
-    return ok({ propuesta: await suggestPlan(u.id, "Claude (conector)", a), estado: "pendiente de confirmación en el tablero" });
+    await setGoal(u.id, "Claude (conector)", g);
+    return ok({ guardado: true, ahorro_extra: g });
   });
 
   server.registerTool("set_account_role", {
@@ -432,7 +414,7 @@ export function registerPlanTools(server: any) {
 
   server.registerTool("record_positions", {
     title: "Registrar posiciones de una cuenta",
-    description: `Reemplaza el detalle de posiciones de una cuenta de ETF, acciones o renta fija. Cada una con su valor en la moneda de la cuenta y el grupo del objetivo al que pertenece (o '${OUTSIDE}'). No cambia el saldo ni opera.`,
+    description: `Reemplaza el detalle de posiciones de una cuenta de ETF, acciones o renta fija. Cada una con su nombre y su valor en la moneda de la cuenta. No cambia el saldo ni opera.`,
     inputSchema: z.object({ account: z.string().describe("Nombre exacto, como en list_accounts"), positions: positionsInput }),
   }, async (a: any) => {
     const u = await currentUser(), acc = await findAccount(u.id, a.account);

@@ -35,7 +35,6 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | --- | --- |
 | `get_system_status` | Pausa, reglas de operación, antigüedad de cada dato |
 | `get_overview`, `list_accounts`, `list_transactions` | Lectura de patrimonio, cuentas y movimientos |
-| `get_businesses`, `record_business` | Negocios aparte de lo personal: lee y registra sus totales |
 | `create_account`, `record_balance`, `import_transactions` | Crea cuentas, registra saldos (los convierte a AUD) y movimientos; descarta duplicados |
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
@@ -90,21 +89,16 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - En Cuentas se agregan bancos, brókers y billeteras, con o sin saldo, y se actualiza el saldo de cada una con su fecha. Las de Kraken se cargan solas y no se editan.
 - La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. Cada saldo conserva la conversión del día en que se cargó.
 - Los nombres con números largos se rechazan, para no guardar números de cuenta ni de tarjeta. Una cuenta con movimientos importados no se puede borrar.
+- Un auto u otro bien se carga con la clase "Otros bienes" y su valor estimado: suma al patrimonio y no genera avisos por antigüedad.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
 
 ## Gastos de Money Lover
 
-- En Caja se sube la exportación CSV de Money Lover. Primero muestra qué va a cargar y recién guarda al confirmar.
+- En Caja se sube la exportación CSV de Money Lover. Se importa al elegir el archivo. Solo pide confirmar si va a quitar movimientos ya importados.
 - Cada cartera queda como un registro de movimientos sin saldo: alimenta ingresos y gastos, pero no el patrimonio.
 - Se puede volver a subir: reconoce los movimientos por su contenido y quita los que ya no están en el período del archivo.
 - Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
 - Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
-
-## Negocios
-
-- Cada negocio se sigue aparte: invertido, ingresos y gastos acumulados a una fecha. Se cargan en Negocios o con `record_business`.
-- No suman al patrimonio. El valor de venta de los bienes y el dinero del negocio que ya está en cuentas personales son informativos.
-- Cada carga queda como historial, para ver cuánto generó entre una fecha y otra.
 
 ## Inicio
 
@@ -117,11 +111,11 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 
 ## Plan
 
-- Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente; el efectivo sin uso claro queda "Sin asignar" y nunca cuenta como invertible.
-- Los objetivos (reserva, ahorro mensual, tope de cripto y reparto de ETF y acciones) los confirma solo el usuario. El conector puede dejar una propuesta con `suggest_plan`, que no reemplaza lo confirmado.
-- La cartera real se compara con el objetivo a partir de las posiciones de cada cuenta, que reparten su saldo en proporción.
+- Muestra cuánto hay y cómo está repartido: por segmento, por destino del dinero y por posición de ETF y acciones. No lo compara con porcentajes ideales ni topes, por decisión del usuario.
+- Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente. Lo que no es dinero ni inversión (un vehículo, por ejemplo) figura como "Otros bienes".
+- La única meta es el ahorro extra: un total entre dos meses, editable. Se guarda en `plans.data.extra`.
 - El ahorro del mes sale de los movimientos, convertidos a AUD con la última cotización, o de un monto cargado a mano, que tiene prioridad.
-- `lib/plan-calc.ts` tiene los cálculos y `scripts/plan-test.mjs`, sus pruebas. Herramientas: `get_plan`, `suggest_plan`, `set_account_role`, `record_positions`.
+- `lib/plan-calc.ts` tiene los cálculos y `scripts/plan-test.mjs`, sus pruebas. Herramientas: `get_plan`, `set_saving_goal`, `set_account_role`, `record_positions`.
 
 ## Trading (modo simulado)
 
