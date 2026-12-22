@@ -91,6 +91,14 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Los nombres con números largos se rechazan, para no guardar números de cuenta ni de tarjeta. Una cuenta con movimientos importados no se puede borrar.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
 
+## Plan
+
+- Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente; el efectivo sin uso claro queda "Sin asignar" y nunca cuenta como invertible.
+- Los objetivos (reserva, ahorro mensual, tope de cripto y reparto de ETF y acciones) los confirma solo el usuario. El conector puede dejar una propuesta con `suggest_plan`, que no reemplaza lo confirmado.
+- La cartera real se compara con el objetivo a partir de las posiciones de cada cuenta, que reparten su saldo en proporción.
+- El ahorro del mes sale de los movimientos, convertidos a AUD con la última cotización, o de un monto cargado a mano, que tiene prioridad.
+- `lib/plan-calc.ts` tiene los cálculos y `scripts/plan-test.mjs`, sus pruebas. Herramientas: `get_plan`, `suggest_plan`, `set_account_role`, `record_positions`.
+
 ## Trading (modo simulado)
 
 - `lib/strategy.ts`: motor puro. Tendencia diaria sobre BTC/AUD: entra con cierre sobre la media de 50 días y el máximo de 20; sale bajo la media o por stop (móvil de 3 ATR, nunca por debajo del precio que protege el piso). Decide al cierre y ejecuta en la apertura siguiente, con 0,4% de comisión y 0,1% de deslizamiento.

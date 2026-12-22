@@ -12,8 +12,8 @@ export const CONNECTIONS = ["Manual", "CSV mensual"] as const;
 export class AccountError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
 // Un número largo en el nombre o el uso suele ser un número de cuenta o tarjeta: no se guarda.
-const noLongNumber = (s: string) => !/\d(?:[\s.-]?\d){5,}/.test(s);
-const NO_NUMBERS = "No incluyas números de cuenta ni de tarjeta.";
+export const noLongNumber = (s: string) => !/\d(?:[\s.-]?\d){5,}/.test(s);
+export const NO_NUMBERS = "No incluyas números de cuenta ni de tarjeta.";
 
 export const accountInput = z.object({
   name: z.string().trim().min(2, "El nombre necesita al menos 2 caracteres.").max(60, "El nombre admite hasta 60 caracteres.").refine(noLongNumber, NO_NUMBERS),
