@@ -6,9 +6,9 @@ import { FIAT, assetClass, arsPerUsd } from "./kraken";
 export const KRAKEN_CONN = "API Kraken (servidor)";
 // Registro de movimientos sin saldo (Money Lover): alimenta ingresos y gastos, no el patrimonio.
 export const REGISTER_CONN = "Registro de gastos";
-export const KINDS = ["Banco", "Bróker", "Billetera", "Dinero electrónico", "Exchange", "Efectivo"] as const;
+export const KINDS = ["Banco", "Bróker", "Billetera", "Dinero electrónico", "Exchange", "Efectivo", "Bien"] as const;
 export const ACCOUNT_ZONES = ["AU", "UE", "AR", "US", "UK"] as const;
-export const CLASSES = ["Efectivo", "ETF renta variable", "Acciones", "Renta fija", "Bitcoin", "Otras cripto", "Stablecoins"] as const;
+export const CLASSES = ["Efectivo", "ETF renta variable", "Acciones", "Renta fija", "Bitcoin", "Otras cripto", "Stablecoins", "Otros bienes"] as const;
 export const CONNECTIONS = ["Manual", "CSV mensual"] as const;
 
 export class AccountError extends Error { constructor(message: string, public status = 400) { super(message); } }

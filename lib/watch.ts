@@ -119,7 +119,8 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
   const taxAccs = accs.filter((a) => roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role }) === "tax");
   const alerts: Alert[] = evaluate({
     now: Date.now(),
-    accounts: accs.map((a) => ({ name: a.name, asOf: a.as_of ? new Date(a.as_of).getTime() : null })),
+    // El valor de un bien es una estimación: no se avisa por antigüedad.
+    accounts: accs.filter((a) => a.asset_class !== "Otros bienes").map((a) => ({ name: a.name, asOf: a.as_of ? new Date(a.as_of).getTime() : null })),
     prices, openOrders: open.map((o) => ({ pair: o.pair, side: o.side, opened: o.opened })),
     reserve: taxAccs.length ? taxAccs.reduce((t, a) => t + (a.base_amount ?? 0), 0) : null, taxDue: liab, syncError,
   });
@@ -145,7 +146,7 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
 export async function startReal() {
   const u = await currentUser();
   if (!u.demo) return false;
-  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings", "businesses"])
+  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
     await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q("update agents set implemented=false where user_id=$1", [u.id]);
   await q("update users set demo=false, paused=false, name='Mi cuenta' where id=$1", [u.id]);
