@@ -4,6 +4,7 @@ import { KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 import { spendingByCategory, registers } from "./moneylover";
 import { planView, TX_AUD } from "./plan";
 import { roleOf } from "./plan-calc";
+import { panelView } from "./panel";
 
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const mes = (ym: string) => MES[Number(ym.slice(5, 7)) - 1];
@@ -74,6 +75,8 @@ export async function buildState() {
   const when = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
   const used = new Set(accs.map((a) => a.zone));
 
+  const plan = await planView(uid, accs);
+
   return {
     user: { name: user.name, demo: user.demo },
     base: user.base_currency,
@@ -91,7 +94,8 @@ export async function buildState() {
     months: h.map((r) => mes(r.month)),
     nwHist: h.map((r) => r.net),
     contrib: h.map((r) => r.c),
-    plan: await planView(uid, accs),
+    plan,
+    panel: await panelView(uid, accs, plan),
     trading: await tradingState(uid),
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
     registers: (await registers(uid)).map((r) => ({ n: r.name, count: r.n, from: r.desde, to: r.hasta, ago: rel(r.at, "") })),

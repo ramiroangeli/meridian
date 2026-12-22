@@ -12,6 +12,9 @@ export const planInput = z.object({
   emergency: amount("Reserva de emergencia"),
   cryptoCap: amount("Tope de cripto").refine((n) => n === null || n <= 100, "El tope de cripto va de 0 a 100%."),
   saving: amount("Ahorro mensual"),
+  capital: amount("Capital propio").optional(),
+  until: z.iso.date("La fecha de la meta no es válida.").nullish(),
+  statement: z.string().trim().max(240, "El objetivo admite hasta 240 caracteres.").refine(noLongNumber, NO_NUMBERS).nullish(),
   mix: z.array(z.object({ name: label("Grupo"), pct: z.number("Cada grupo necesita un porcentaje.").gt(0, "Cada grupo necesita más de 0%.").max(100, "Un grupo no puede superar el 100%.") })).max(8, "Hasta 8 grupos.")
     .refine((m) => new Set(m.map((x) => x.name.toLowerCase())).size === m.length, "Hay dos grupos con el mismo nombre.")
     .refine((m) => !m.some((x) => x.name.toLowerCase() === OUTSIDE.toLowerCase()), `"${OUTSIDE}" ya existe para lo que no entra en ningún grupo.`)

@@ -6,6 +6,7 @@ import { latestBalances, agentRows, rel } from "./state";
 import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
 import { planInput, positionsInput, roleInput, planView, suggestPlan, setRole, setPositions } from "./plan";
+import { panelView } from "./panel";
 import { roleOf, ROLE_NAMES, OUTSIDE } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
@@ -363,6 +364,18 @@ export function registerWatchTools(server: any) {
 }
 
 export function registerPlanTools(server: any) {
+  server.registerTool("get_dashboard", {
+    title: "Panel de inicio",
+    description: "Lo mismo que el usuario ve al abrir Meridiano: objetivo, capital propio y ritmo hacia la meta, qué cambió en 7 y 30 días (precio aparte de movimientos), gasto por mes y categoría, y qué tiene para decidir. Empezá por acá para un resumen o una revisión. Montos en AUD. Si 'confirmado' es false, los objetivos son una propuesta.",
+    inputSchema: z.object({}),
+  }, async () => {
+    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs), d = await panelView(u.id, accs, p);
+    return ok({ objetivo: p.config.statement ?? null, confirmado: p.confirmed, capital_propio: d.own, meta_de_capital: p.config.capital ?? null, fecha_de_la_meta: p.config.until ?? null, ritmo: d.pace,
+      patrimonio_total: p.calc.total, reserva_de_emergencia: p.calc.emergency, cripto: p.calc.crypto, ahorro_por_mes: p.saving,
+      cambios: d.change.map((c) => ({ dias: c.days, desde: c.from, por_precio: c.price, por_movimientos: c.moves, parte_del_patrimonio_medida: c.covered, cuentas: c.rows })),
+      para_decidir: d.todo.map((t) => ({ nivel: t.lvl, tema: t.t, detalle: t.d, monto_aud: t.aud ?? null })), gasto_por_mes_y_categoria: d.spendMonths.filter((r) => r.k === "expense").map((r) => ({ mes: r.m, categoria: r.c || "Sin categoría", esencial: r.e, monto: -r.v })), ultimo_movimiento: d.lastMove, kraken_actualizado: d.krakenAt });
+  });
+
   server.registerTool("get_plan", {
     title: "Plan: reservas, objetivo y ahorro",
     description: "Cuánto dinero está reservado y cuánto es invertible, cartera real contra objetivo y ahorro por mes. Montos en AUD. Si 'confirmado' es false, los objetivos son una propuesta que el usuario todavía no aceptó.",
