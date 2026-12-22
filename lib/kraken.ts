@@ -73,6 +73,15 @@ export async function fxPerAud(): Promise<{ USD: number; EUR: number } | null> {
   return { USD: audusd, EUR: audusd / eurusd };
 }
 
+// Pesos por dólar, tipo de cambio oficial que publica el BCRA (API pública, sin clave).
+export async function arsPerUsd(): Promise<number | null> {
+  try {
+    const r = await fetch(`${process.env.BCRA_API_BASE || "https://api.bcra.gob.ar"}/estadisticascambiarias/v1.0/Cotizaciones/USD`, { signal: AbortSignal.timeout(10_000) });
+    const v = Number((await r.json())?.results?.[0]?.detalle?.[0]?.tipoCotizacion);
+    return v > 0 ? v : null;
+  } catch { return null; }
+}
+
 export async function priceAud(b: string, fx: { USD: number; EUR: number } | null): Promise<number | null> {
   if (b === "AUD") return 1;
   if (b === "USD") return fx ? 1 / fx.USD : null;

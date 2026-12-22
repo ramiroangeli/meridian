@@ -262,6 +262,7 @@ var state={base:"AUD",paused:false,agent:"E"};
 var VIEWS=[["resumen","Resumen"],["cuentas","Cuentas"],["caja","Caja"],["cartera","Cartera"],["trading","Trading"],["agentes","Agentes"],["tareas","Tareas"],["sala","Oficina 3D"],["decisiones","Decisiones"],["fiscal","Fiscal"],["conexiones","Conexiones"],["sistema","Sistema"]];
 
 /* ---------- utilidades ---------- */
+var NO_DATA=999999; // antigüedad que manda /api/state cuando la cuenta no tiene saldos
 var nf0=new Intl.NumberFormat("es-AR",{maximumFractionDigits:0});
 var nf1=new Intl.NumberFormat("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1});
 function conv(aud){return aud*FX[state.base];}
@@ -273,8 +274,8 @@ function assets(){return sum(ACCOUNTS,function(a){return a.aud;});}
 function liabs(){return sum(LIABS,function(a){return a.aud;});}
 function net(){return assets()-liabs();}
 function group(key){var m={};ACCOUNTS.forEach(function(a){m[a[key]]=(m[a[key]]||0)+a.aud;});return Object.keys(m).map(function(k){return [k,m[k]];}).sort(function(a,b){return b[1]-a[1];});}
-function ageText(min){if(min<60)return "hace "+min+" min";if(min<2880)return "hace "+Math.round(min/60)+" h";return "hace "+Math.round(min/1440)+" días";}
-function quality(min){if(min<=4320)return ["Al día","good"];if(min<=43200)return ["Envejecido","warn"];return ["Vencido","crit"];}
+function ageText(min){if(min>=NO_DATA)return "todavía sin saldo";if(min<60)return "hace "+min+" min";if(min<2880)return "hace "+Math.round(min/60)+" h";return "hace "+Math.round(min/1440)+" días";}
+function quality(min){if(min>=NO_DATA)return ["Sin saldo","idle"];if(min<=4320)return ["Al día","good"];if(min<=43200)return ["Envejecido","warn"];return ["Vencido","crit"];}
 function pill(txt,cls,glyph){return '<span class="pill '+cls+'">'+(glyph?'<span aria-hidden="true">'+glyph+'</span>':'')+esc(txt)+'</span>';}
 function agentState(a){if(state.paused&&(a.st==="prog"||a.st==="run"))return "off";return a.st;}
 function stPill(k){var s=ST[k];return pill(s[0],s[1],s[2]);}
@@ -384,12 +385,53 @@ V.resumen=function(){
   '</div>';
 };
 V.resumen.after=function(){var b=document.getElementById("c-nw");if(b)lineChart(b);};
+var ZN={AU:"Australia",UE:"Unión Europea",AR:"Argentina",US:"Estados Unidos",UK:"Reino Unido"};
+var KINDS=["Banco","Bróker","Billetera","Dinero electrónico","Exchange","Efectivo"];
+var CLASSES=["Efectivo","ETF renta variable","Acciones","Renta fija","Bitcoin","Otras cripto","Stablecoins"];
+var USES=["Gasto diario y cobros","Reserva fiscal","Ahorro","Largo plazo","Viajes y transferencias","Pendiente de invertir"];
+/* Qué ofrece cada entidad para leer datos. Consultado el 22/12/2026; "src" es la fuente. */
+var BANKS=[
+ {n:"CommBank",k:"Banco",z:"AU",c:"AUD",how:"CSV desde NetBank",auto:"Solo a través de una empresa acreditada por la ACCC (Open Banking)",src:"https://www.commbank.com.au/banking/open-banking.html"},
+ {n:"NAB",k:"Banco",z:"AU",c:"AUD",how:"Exportar la lista de movimientos desde Internet Banking",auto:"Solo a través de una empresa acreditada por la ACCC (Open Banking)",src:"https://www.nab.com.au/personal/customer-support/open-banking"},
+ {n:"Wise",k:"Dinero electrónico",z:"UE",c:"EUR",how:"CSV o Excel, hasta 365 días por archivo",auto:"Su API personal da extractos solo a cuentas de Australia y otros 5 países, no de Europa, y ese acceso también permite crear transferencias",src:"https://docs.wise.com/guides/developer/auth-and-security/personal-api-token"},
+ {n:"Revolut",k:"Dinero electrónico",z:"UE",c:"EUR",how:"Extracto en Excel por moneda, desde la app",auto:"A confirmar con un agregador europeo",src:"https://help.revolut.com/en-AU/help/profile-and-plan/managing-my-account/account-statement-per-chosen-currency/"},
+ {n:"Santander España",k:"Banco",z:"UE",c:"EUR",how:"Excel desde la web, hasta 2 años atrás",auto:"Un agregador europeo (Enable Banking) lo incluye; falta probarlo",src:"https://enablebanking.com/docs/markets/es/"},
+ {n:"Trade Republic",k:"Bróker",z:"UE",c:"EUR",cl:"ETF renta variable",how:"Exportar transacciones en CSV desde la app",auto:"No encontramos una API oficial para clientes",src:"https://intercom.help/blockpit/en/articles/15452549-trade-republic-transaction-import-via-csv"},
+ {n:"Interactive Brokers",k:"Bróker",z:"US",c:"USD",cl:"ETF renta variable",how:"Reporte Flex",auto:"Sí: Flex Web Service entrega reportes una vez por día con un token",src:"https://www.interactivebrokers.com/campus/ibkr-api-page/flex-web-service"},
+ {n:"Mercado Pago",k:"Billetera",z:"AR",c:"ARS",how:"Resumen de cuenta desde la app o la web",auto:"Su API genera reportes; falta comprobar si sirve para una cuenta personal",src:"https://www.mercadopago.com.ar/developers/es/docs/reports/released-money/api"},
+ {n:"Brubank",k:"Banco",z:"AR",c:"ARS",how:"Resumen mensual en PDF, llega por email",auto:"No encontramos una opción",src:"https://help.brubank.com/es/articles/5433765-como-descargo-el-estado-de-mi-cuenta-y-mi-constancia-de-cbu"}
+];
+function today(){var d=new Date(),z=function(n){return String(n).padStart(2,"0");};return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate());}
+function optList(list,sel,label){return list.map(function(x){return '<option value="'+esc(x)+'"'+(x===sel?' selected':'')+'>'+esc(label?label[x]:x)+'</option>';}).join("");}
+function native(a){if(a.nat===null)return "–";var fiat=/^(AUD|USD|EUR|GBP|ARS)$/.test(a.cur);return a.cur+" "+new Intl.NumberFormat("es-AR",{maximumFractionDigits:fiat?2:8}).format(a.nat);}
+function balFields(p,d,cur){
+  return '<label>Saldo en '+esc(cur)+'<input id="'+p+'-nat" type="number" step="any" inputmode="decimal" value="'+esc(d.nat||"")+'"'+(p==="bf"?' required':'')+'></label>'+
+  '<label>Fecha del dato<input id="'+p+'-date" type="date" max="'+today()+'" value="'+esc(d.date||today())+'" required></label>'+
+  '<label>Equivalente en AUD, opcional<input id="'+p+'-aud" type="number" step="any" inputmode="decimal" placeholder="Se calcula solo" value="'+esc(d.aud||"")+'"></label>';
+}
+function balForm(a){
+  return '<tr><td colspan="6"><form id="balForm" class="tform" data-id="'+a.id+'">'+balFields("bf",state.bdraft||{},a.cur)+
+  '<div class="wide tform-acts"><button class="btn primary" type="submit">Guardar saldo</button><button class="btn" type="button" data-balclose>Cerrar</button><button class="btn danger" type="button" data-accdel="'+a.id+'">Borrar cuenta</button><span id="bf-msg" role="status"></span></div></form></td></tr>';
+}
+function accForm(){
+  if(USER.demo)return "";
+  var d=state.adraft||{},cur=d.cur||"AUD";
+  return '<section class="panel" style="margin-bottom:16px"><h2>Agregar una cuenta</h2><p class="sub">Una por moneda. Si una entidad tiene varias, usá nombres como “Wise: EUR” y “Wise: AUD”. No escribas números de cuenta ni de tarjeta.</p>'+
+  '<form id="accForm" class="tform"><label>Nombre<input id="af-name" list="af-banks" maxlength="60" required autocomplete="off" placeholder="Ej.: CommBank" value="'+esc(d.name||"")+'"></label><datalist id="af-banks">'+BANKS.map(function(b){return '<option value="'+esc(b.n)+'">';}).join("")+'</datalist>'+
+  '<label>Tipo<select id="af-kind">'+optList(KINDS,d.kind)+'</select></label>'+
+  '<label>País o región<select id="af-zone">'+optList(Object.keys(ZN),d.zone,ZN)+'</select></label>'+
+  '<label>Moneda<input id="af-cur" list="af-curs" maxlength="8" required autocomplete="off" value="'+esc(cur)+'"></label><datalist id="af-curs"><option value="AUD"><option value="EUR"><option value="USD"><option value="ARS"><option value="BTC"></datalist>'+
+  '<label>Qué hay en la cuenta<select id="af-cls">'+optList(CLASSES,d.cls)+'</select></label>'+
+  '<label>Para qué la usás<input id="af-use" list="af-uses" maxlength="80" autocomplete="off" value="'+esc(d.use||"")+'"></label><datalist id="af-uses">'+USES.map(function(u){return '<option value="'+u+'">';}).join("")+'</datalist>'+
+  balFields("af",d,"su moneda, opcional")+
+  '<div class="wide tform-acts"><button class="btn primary" type="submit">Agregar cuenta</button><span id="af-msg" role="status"></span></div></form></section>';
+}
 V.cuentas=function(){
   var rows=ACCOUNTS.map(function(a){var q=quality(a.age);
-    return '<tr><td><b style="font-weight:600">'+esc(a.n)+'</b><br><span style="color:var(--muted);font-size:13px">'+esc(a.type)+' · '+esc(a.use)+'</span></td><td>'+zoneName(a.zone)+'</td><td class="r num">'+(a.nat===null?"":a.cur+" "+(a.cur==="BTC"?String(a.nat).replace(".",","):nf0.format(a.nat)))+'</td><td class="r num">'+money(a.aud)+'</td><td>'+pill(q[0],q[1])+'<br><span style="color:var(--muted);font-size:12px">'+ageText(a.age)+'</span></td></tr>';}).join("");
+    return '<tr><td><b style="font-weight:600">'+esc(a.n)+'</b><br><span style="color:var(--muted);font-size:13px">'+esc(a.type)+(a.use?' · '+esc(a.use):'')+'</span></td><td>'+zoneName(a.zone)+'</td><td class="r num">'+native(a)+'</td><td class="r num">'+(a.age>=NO_DATA?"–":money(a.aud))+'</td><td>'+pill(q[0],q[1])+'<br><span style="color:var(--muted);font-size:12px">'+ageText(a.age)+'</span></td><td>'+(a.manual&&!USER.demo?'<button type="button" class="btn small" data-bal="'+a.id+'">Actualizar saldo</button>':'')+'</td></tr>'+(state.balFor===a.id?balForm(a):'');}).join("");
   var lrows=LIABS.map(function(l){return '<tr><td><b style="font-weight:600">'+esc(l.n)+'</b><br><span style="color:var(--muted);font-size:13px">'+esc(l.note)+'</span></td><td>'+zoneName(l.zone)+'</td><td class="r num">'+money(l.aud)+'</td></tr>';}).join("");
   return '<div class="grid g-4" style="margin-bottom:16px"><div class="tile"><div class="k">Activos</div><div class="v">'+money(assets())+'</div></div><div class="tile"><div class="k">Pasivos</div><div class="v">'+money(liabs())+'</div></div><div class="tile"><div class="k">Patrimonio neto</div><div class="v">'+money(net())+'</div></div></div>'+
-  '<section class="panel" style="margin-bottom:16px"><h2>Activos por cuenta</h2><p class="sub">Cada saldo muestra la antigüedad del dato. Un saldo vencido no se presenta como actual.</p><div class="scroll"><table><tr><th>Cuenta</th><th>País</th><th class="r">Saldo original</th><th class="r">En '+state.base+'</th><th>Dato</th></tr>'+rows+'</table></div></section>'+
+  accForm()+'<section class="panel" style="margin-bottom:16px"><h2>Activos por cuenta</h2><p class="sub">Cada saldo muestra la antigüedad del dato. Un saldo vencido no se presenta como actual.</p><div class="scroll"><table><tr><th>Cuenta</th><th>País</th><th class="r">Saldo original</th><th class="r">En '+state.base+'</th><th>Dato</th><th></th></tr>'+rows+'</table></div></section>'+
   '<section class="panel"><h2>Pasivos y compromisos</h2><div class="scroll"><table><tr><th>Concepto</th><th>País</th><th class="r">En '+state.base+'</th></tr>'+lrows+'</table></div></section>';
 };
 V.caja=function(){
@@ -623,9 +665,10 @@ V.fiscal=function(){
 V.conexiones=function(){
   var m={};ACCOUNTS.forEach(function(a){var k=a.n.split(":")[0];if(!m[k])m[k]={n:k,conn:a.conn,age:a.age};});
   var rows=Object.keys(m).map(function(k){var c=m[k],q=quality(c.age),auto=c.conn.indexOf("API")>=0;
-    return '<tr><td><b style="font-weight:600">'+esc(c.n)+'</b></td><td>'+esc(c.conn)+'</td><td>'+(c.conn==="Manual"?"Sin acceso":"Solo lectura")+'</td><td class="num">'+ageText(c.age)+'</td><td>'+pill(q[0],q[1])+'</td><td>'+(auto?"Automática cada 15 min":c.conn==="Manual"?"Cargá el saldo":"Subí el archivo del mes")+'</td></tr>';}).join("");
-  rows+='<tr><td><b style="font-weight:600">App de gastos</b></td><td>CSV mensual</td><td>Solo lectura</td><td class="num">hace 2 días</td><td>'+pill("Al día","good")+'</td><td>Subí el archivo del mes</td></tr>';
+    return '<tr><td><b style="font-weight:600">'+esc(c.n)+'</b></td><td>'+esc(c.conn)+'</td><td>'+(c.conn==="Manual"?"Sin acceso":"Solo lectura")+'</td><td class="num">'+ageText(c.age)+'</td><td>'+pill(q[0],q[1])+'</td><td>'+(auto?"Automática, una vez por día":c.conn==="Manual"?"Cargá el saldo":"Subí el archivo del mes")+'</td></tr>';}).join("");
+  if(USER.demo)rows+='<tr><td><b style="font-weight:600">App de gastos</b></td><td>CSV mensual</td><td>Solo lectura</td><td class="num">hace 2 días</td><td>'+pill("Al día","good")+'</td><td>Subí el archivo del mes</td></tr>';
   return '<section class="panel"><h2>Estado y calidad de cada conexión</h2><p class="sub">Al día: menos de 3 días. Envejecido: hasta 30 días. Vencido: más de 30 días.</p><div class="scroll"><table><tr><th>Fuente</th><th>Método</th><th>Permiso</th><th>Último dato</th><th>Calidad</th><th>Qué hacer</th></tr>'+rows+'</table></div></section>'+
+  '<section class="panel" style="margin-top:16px"><h2>Cómo traer los datos de cada entidad</h2><p class="sub">Meridiano solo necesita leer. Si una clave también permite mover dinero, no se usa. Consultado el 22/12/2026.</p><div class="scroll"><table><tr><th>Entidad</th><th>Hoy</th><th>Automática</th><th>Fuente</th></tr>'+BANKS.map(function(b){return '<tr><td><b style="font-weight:600">'+esc(b.n)+'</b></td><td>'+esc(b.how)+'</td><td>'+esc(b.auto)+'</td><td><a href="'+b.src+'" target="_blank" rel="noopener">Ver</a></td></tr>';}).join("")+'</table></div></section>'+
   '<section class="panel" style="margin-top:16px"><h2>Reglas de conexión</h2><ul class="plain"><li>Ninguna conexión guarda contraseñas, claves privadas ni frases de recuperación.</li><li>Las claves de API se crean con permiso de consulta, sin operación ni retiro.</li><li>Los conectores son intercambiables: archivo CSV, API o agregador bancario, sin cambiar el resto del sistema.</li></ul></section>';
 };
 function sourcesPanel(){
@@ -686,15 +729,37 @@ document.getElementById("view").addEventListener("click",function(e){
   if(sy){sy.disabled=true;var sm=document.getElementById("syncMsg");sm.textContent="Sincronizando y revisando…";
     fetch("/api/sync",{method:"POST",credentials:"same-origin"}).then(function(r){if(r.status===401){location.href="/login";return;}return r.json().then(function(j){sm.textContent=j.summary||"Listo.";sy.disabled=false;setTimeout(load,300);});})
     .catch(function(){sm.textContent="No se pudo conectar. Revisá tu conexión.";sy.disabled=false;});return;}
+  var bl=e.target.closest("[data-bal]");
+  if(bl){state.balFor=state.balFor===bl.dataset.bal?null:bl.dataset.bal;state.bdraft=null;render();var bn=document.getElementById("bf-nat");if(bn)bn.focus();return;}
+  if(e.target.closest("[data-balclose]")){state.balFor=null;state.bdraft=null;render();return;}
+  var ad=e.target.closest("[data-accdel]");
+  if(ad){var am=document.getElementById("bf-msg");
+    if(!ad.dataset.confirm){ad.dataset.confirm="1";ad.textContent="Confirmar: borrar";am.textContent="Borra la cuenta y su historial de saldos. No se puede deshacer.";return;}
+    ad.disabled=true;send("/api/accounts/"+ad.dataset.accdel,"DELETE",null,am,function(){state.balFor=null;state.bdraft=null;},function(){ad.disabled=false;});return;}
   var cx=e.target.closest("[data-cancel]");
   if(cx){cx.disabled=true;post("/api/tasks/"+cx.dataset.cancel,{});}
 });
 document.getElementById("view").addEventListener("input",function(e){
+  if(e.target.closest("#balForm")){state.bdraft={nat:val("bf-nat"),date:val("bf-date"),aud:val("bf-aud")};return;}
+  if(e.target.closest("#accForm")){
+    if(e.target.id==="af-name"){var bk=BANKS.filter(function(b){return b.n===val("af-name");})[0];if(bk){setVal("af-kind",bk.k);setVal("af-zone",bk.z);setVal("af-cur",bk.c);setVal("af-cls",bk.cl||"Efectivo");}}
+    state.adraft={name:val("af-name"),kind:val("af-kind"),zone:val("af-zone"),cur:val("af-cur"),cls:val("af-cls"),use:val("af-use"),nat:val("af-nat"),date:val("af-date"),aud:val("af-aud")};return;}
   if(!e.target.closest("#taskForm"))return;
   state.draft={to:val("tf-to"),pr:val("tf-pr"),title:val("tf-title"),detail:val("tf-detail")};
 });
 document.getElementById("view").addEventListener("focusout",function(){setTimeout(function(){if(deferred&&!inForm()){deferred=false;render();}},0);});
 function val(id){var el=document.getElementById(id);return el?el.value:"";}
+function setVal(id,v){document.getElementById(id).value=v;}
+// Lee saldo, fecha y equivalente. La fecha de hoy se guarda con la hora actual; una anterior, al mediodía.
+function readBal(p){var n=val(p+"-nat"),a=val(p+"-aud"),d=val(p+"-date");return {native_amount:n===""?null:Number(n),base_amount:a===""?null:Number(a),as_of:(d===today()?new Date():new Date(d+"T12:00:00")).toISOString(),source:"Cargado a mano en el tablero"};}
+function send(url,method,body,msg,done,fail){
+  msg.textContent="Guardando…";
+  fetch(url,{method:method,credentials:"same-origin",headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined})
+  .then(function(r){if(r.status===401){location.href="/login";return;}return r.json().then(function(j){
+    if(!r.ok){msg.textContent=j.error||"No se pudo guardar. Probá de nuevo.";fail();return;}
+    done(j);document.activeElement&&document.activeElement.blur&&document.activeElement.blur();lastJson="";load();});})
+  .catch(function(){msg.textContent="No se pudo conectar. Revisá tu conexión.";fail();});
+}
 function inForm(){var a=document.activeElement;return !!(a&&a.closest&&a.closest("form"));}
 document.getElementById("view").addEventListener("submit",function(e){
   if(e.target.id==="resetForm"){e.preventDefault();
@@ -703,6 +768,13 @@ document.getElementById("view").addEventListener("submit",function(e){
     fetch("/api/reset",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:"BORRAR"})})
     .then(function(r){return r.json().then(function(j){if(!r.ok){rm.textContent=j.error||"No se pudo completar.";return;}document.activeElement&&document.activeElement.blur&&document.activeElement.blur();lastJson="";load();});})
     .catch(function(){rm.textContent="No se pudo conectar. Revisá tu conexión.";});return;}
+  if(e.target.id==="accForm"||e.target.id==="balForm"){e.preventDefault();
+    var isNew=e.target.id==="accForm",sb=e.target.querySelector("button[type=submit]"),sm=document.getElementById(isNew?"af-msg":"bf-msg"),bal=readBal(isNew?"af":"bf"),again=function(){sb.disabled=false;};
+    if(isNew&&bal.native_amount===null&&bal.base_amount!==null){sm.textContent="Falta el saldo en la moneda de la cuenta.";return;}
+    sb.disabled=true;
+    if(isNew)send("/api/accounts","POST",{account:{name:val("af-name"),kind:val("af-kind"),zone:val("af-zone"),currency:val("af-cur"),asset_class:val("af-cls"),purpose:val("af-use")},balance:bal.native_amount===null?null:bal},sm,function(){state.adraft=null;},again);
+    else send("/api/accounts/"+e.target.dataset.id,"POST",bal,sm,function(){state.balFor=null;state.bdraft=null;},again);
+    return;}
   if(e.target.id!=="taskForm")return;e.preventDefault();
   var msg=document.getElementById("tf-msg"),btn=e.target.querySelector("button[type=submit]");btn.disabled=true;msg.textContent="Asignando…";
   fetch("/api/tasks",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({to:val("tf-to"),priority:val("tf-pr"),title:val("tf-title").trim(),detail:val("tf-detail").trim()})})

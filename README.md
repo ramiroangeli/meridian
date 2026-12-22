@@ -35,7 +35,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | --- | --- |
 | `get_system_status` | Pausa, reglas de operación, antigüedad de cada dato |
 | `get_overview`, `list_accounts`, `list_transactions` | Lectura de patrimonio, cuentas y movimientos |
-| `record_balance`, `import_transactions` | Registra saldos y movimientos; descarta duplicados |
+| `create_account`, `record_balance`, `import_transactions` | Crea cuentas, registra saldos (los convierte a AUD) y movimientos; descarta duplicados |
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
@@ -83,6 +83,13 @@ Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente
 Variables nuevas en Vercel: `KRAKEN_API_KEY`, `KRAKEN_API_SECRET` (clave exclusiva para Meridiano, solo con permisos de consulta) y `CRON_SECRET`.
 
 Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas) y `npm test` con el servidor en marcha. Con `E2E_RESET=1` y un Kraken simulado se prueba también el paso a datos reales.
+
+## Cuentas cargadas a mano
+
+- En Cuentas se agregan bancos, brókers y billeteras, con o sin saldo, y se actualiza el saldo de cada una con su fecha. Las de Kraken se cargan solas y no se editan.
+- La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. Cada saldo conserva la conversión del día en que se cargó.
+- Los nombres con números largos se rechazan, para no guardar números de cuenta ni de tarjeta. Una cuenta con movimientos importados no se puede borrar.
+- Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
 
 ## Trading (modo simulado)
 

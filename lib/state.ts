@@ -1,5 +1,6 @@
 import { q, currentUser } from "./db";
 import { tradingState } from "./trading";
+import { KRAKEN_CONN } from "./accounts";
 
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const mes = (ym: string) => MES[Number(ym.slice(5, 7)) - 1];
@@ -76,7 +77,7 @@ export async function buildState() {
     fx: Object.fromEntries(fx.map((r) => [r.currency, r.r])),
     zones: ZONES.filter((z) => used.has(z.id)),
     accounts: accs.map((a) => ({
-      n: a.name, type: a.kind, zone: a.zone, cur: a.currency, nat: a.native_amount, aud: a.base_amount ?? 0,
+      id: a.id, manual: a.connection !== KRAKEN_CONN, src: a.source ?? "", n: a.name, type: a.kind, zone: a.zone, cur: a.currency, nat: a.native_amount, aud: a.base_amount ?? 0,
       cls: a.asset_class, use: a.purpose, conn: a.connection,
       age: a.as_of ? Math.max(0, Math.round((Date.now() - new Date(a.as_of).getTime()) / 60000)) : 999999,
     })),
