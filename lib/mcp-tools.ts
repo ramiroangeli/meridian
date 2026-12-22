@@ -385,14 +385,17 @@ export function registerWatchTools(server: any) {
 export function registerPlanTools(server: any) {
   server.registerTool("get_dashboard", {
     title: "Panel de inicio",
-    description: "Lo mismo que el usuario ve al abrir Meridiano: objetivo, capital propio y ritmo hacia la meta, qué cambió en 7 y 30 días (precio aparte de movimientos), gasto por mes y categoría, y qué tiene para decidir. Empezá por acá para un resumen o una revisión. Montos en AUD. Si 'confirmado' es false, los objetivos son una propuesta.",
+    description: "Lo mismo que el usuario ve al abrir Meridiano: total y cuentas, valor de cada cuenta mes a mes, qué cambió en 7 y 30 días (precio aparte de movimientos), gasto por mes y categoría, y qué tiene pendiente. Empezá por acá para un resumen o una revisión. Montos en AUD; 'cambio' trae cuántos USD o EUR vale un AUD. Un mes con 'parte_cargada' baja es parcial: no lo compares.",
     inputSchema: z.object({}),
   }, async () => {
-    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs), d = await panelView(u.id, accs, p);
-    return ok({ objetivo: p.config.statement ?? null, confirmado: p.confirmed, capital_propio: d.own, meta_de_capital: p.config.capital ?? null, fecha_de_la_meta: p.config.until ?? null, ritmo: d.pace,
-      patrimonio_total: p.calc.total, reserva_de_emergencia: p.calc.emergency, cripto: p.calc.crypto, ahorro_por_mes: p.saving,
+    const u = await currentUser(), accs = await latestBalances(u.id), d = await panelView(u.id, accs), m = d.monthly;
+    const fx = await q("select currency, per_base::float8 as r from fx_rates where user_id=$1 and currency in ('USD','EUR')", [u.id]);
+    return ok({ total: d.total, cambio: Object.fromEntries(fx.map((f) => [f.currency, f.r])),
+      cuentas: accs.map((a) => ({ cuenta: a.name, clase: a.asset_class, pais: a.zone, moneda: a.currency, saldo: a.native_amount, aud: a.base_amount, dato_del: a.as_of })),
+      mes_a_mes: m.months.map((mes, i) => ({ mes, parte_cargada: m.covered[i], cuentas: Object.fromEntries(m.rows.filter((r) => r.v[i]).map((r) => [r.n, r.v[i]!.aud])) })),
       cambios: d.change.map((c) => ({ dias: c.days, desde: c.from, por_precio: c.price, por_movimientos: c.moves, parte_del_patrimonio_medida: c.covered, cuentas: c.rows })),
-      para_decidir: d.todo.map((t) => ({ nivel: t.lvl, tema: t.t, detalle: t.d, monto_aud: t.aud ?? null })), gasto_por_mes_y_categoria: d.spendMonths.filter((r) => r.k === "expense").map((r) => ({ mes: r.m, categoria: r.c || "Sin categoría", esencial: r.e, monto: -r.v })), ultimo_movimiento: d.lastMove, kraken_actualizado: d.krakenAt });
+      gasto_por_mes_y_categoria: d.spendMonths.filter((r) => r.k === "expense").map((r) => ({ mes: r.m, categoria: r.c || "Sin categoría", esencial: r.e, monto: -r.v })),
+      pendiente: d.todo.map((t) => ({ nivel: t.lvl, tema: t.t, detalle: t.d })), ultimo_movimiento: d.lastMove, kraken_actualizado: d.krakenAt });
   });
 
   server.registerTool("get_plan", {

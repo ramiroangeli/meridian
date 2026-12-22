@@ -108,10 +108,11 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 
 ## Inicio
 
-- Es la primera pantalla: capital propio y camino a la meta, lo que hay para decidir, avance de cada meta, gastos, cartera, cripto y la antigüedad de cada dato. `get_dashboard` da lo mismo por el conector.
-- Capital propio es todo menos la reserva de impuestos y los saldos en pesos. La historia empieza el día en que están cargadas las cuentas que suman el 80% del capital, para que cargar una cuenta no parezca una ganancia.
+- Es la primera pantalla: total en AUD, USD y EUR, por tipo de activo y por lugar, valor de cada cuenta mes a mes, gastos, pendientes, cripto y tus ETF. `get_dashboard` da lo mismo por el conector.
+- La moneda se elige arriba a la derecha y queda recordada en ese navegador. Todo se convierte al último cambio leído, también los meses anteriores: así la moneda elegida no cambia la comparación entre meses.
+- Los saldos en USD y EUR se valúan en AUD al último cambio; las cuentas en pesos conservan el valor del día en que se cargaron.
+- Mes a mes usa el último saldo de cada cuenta. Si un mes no se cargó, repite el anterior y lo marca. Un mes con menos del 80% del total cargado aparece en gris, como parcial.
 - Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
-- El objetivo, la meta de capital y su fecha se editan en Plan.
 - `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.
 
 ## Plan

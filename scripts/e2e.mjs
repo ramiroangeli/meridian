@@ -222,16 +222,17 @@ if (process.env.E2E_RESET === "1") {
   check("compara la cartera con el objetivo", near(mx.rows[0].aud, 20) && near(mx.rows[0].diff, -50) && near(mx.rows[1].diff, 50) && mx.next === "Mundo", JSON.stringify(mx.rows));
   check("no detalla posiciones de una cuenta de efectivo", (await pl({ action: "positions", id: bank.id, rows: [] })).status === 400);
   // ---------- panel de inicio ----------
-  check("la meta de capital se guarda y el conector la ve", (await pl({ action: "save", plan: { ...goals, capital: 999999, until: "2099-06-30", statement: "Meta de prueba" } })).ok && (await call("get_dashboard")).data.objetivo === "Meta de prueba");
-  check("una propuesta parcial conserva la meta", !(await call("suggest_plan", { saving: 600 })).err && (await P()).draft.capital === 999999 && (await pl({ action: "discard" })).ok);
-  check("rechaza una fecha inválida", (await pl({ action: "save", plan: { ...goals, until: "junio" } })).status === 400);
-  const dash = (await state()).panel, all = (await state()).accounts;
-  check("capital propio sin impuestos ni pesos", near(dash.own, all.filter((a) => a.role !== "tax" && a.cur !== "ARS").reduce((t, a) => t + a.aud, 0)));
-  check("lo pendiente aparece para decidir", dash.todo.length > 0 && dash.todo.every((t) => t.t && t.href));
+  const st = await state(), dash = st.panel, all = st.accounts, last = dash.monthly.months.length - 1;
+  check("el total del panel suma todas las cuentas", near(dash.total, all.reduce((t, a) => t + a.aud, 0)));
+  check("el mes en curso coincide con el total", dash.monthly.months[last] === new Date().toISOString().slice(0, 7) && near(dash.monthly.rows.reduce((t, r) => t + (r.v[last]?.aud ?? 0), 0), dash.total) && near(dash.monthly.covered[last], 1));
+  const eur = all.find((a) => a.cur === "EUR" && a.manual);
+  check("los saldos en euros se valúan al último cambio", near(eur.aud, eur.nat / st.fx.EUR), JSON.stringify([eur.nat, eur.aud, st.fx.EUR]));
+  const gd = (await call("get_dashboard")).data;
+  check("el conector da el total, las cuentas y los cambios de moneda", near(gd.total, dash.total) && gd.cuentas.length === all.length && gd.cambio.USD > 0 && gd.cambio.EUR > 0 && gd.mes_a_mes.length === last + 1);
+  check("no pide metas ni porcentajes", !dash.todo.some((t) => ["plan", "crypto", "emergency", "roles"].includes(t.k)) && !("objetivo" in gd));
   const calls0 = privateCalls;
   await post("/api/refresh", {});
   check("abrir el panel no vuelve a leer Kraken si el dato es reciente", privateCalls === calls0);
-  await pl({ action: "save", plan: goals });
   const ym = new Date().toISOString().slice(0, 7);
   check("carga el ahorro del mes", (await pl({ action: "saving", month: ym, amount: 420 })).ok && (await P()).saving[0].amount === 420);
   check("rechaza un mes futuro", (await pl({ action: "saving", month: "2999-01", amount: 1 })).status === 400);

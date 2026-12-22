@@ -25,12 +25,15 @@ export function rel(d: Date | null, none: string): string {
   return min >= 0 ? `hace ${t}` : `en ${t}`;
 }
 
+// Los saldos en USD y EUR se valúan al último cambio guardado, para que el total y sus conversiones coincidan. El resto conserva su valor en AUD.
 export async function latestBalances(uid: string) {
   return q(
     `select a.id, a.name, a.kind, a.zone, a.currency, a.asset_class, a.purpose, a.connection, a.role, a.positions, a.positions_at,
-            b.native_amount::float8 as native_amount, b.base_amount::float8 as base_amount, b.as_of, b.source
+            b.native_amount::float8 as native_amount, 
+            (case when a.currency in ('USD','EUR') and f.per_base > 0 and b.native_amount is not null then b.native_amount / f.per_base else b.base_amount end)::float8 as base_amount, b.as_of, b.source
        from accounts a
        left join lateral (select * from balances where account_id = a.id order by as_of desc limit 1) b on true
+       left join fx_rates f on f.user_id = a.user_id and f.currency = a.currency
       where a.user_id = $1 and a.connection <> $2 order by a.created_at, a.name`, [uid, REGISTER_CONN]);
 }
 
@@ -96,7 +99,7 @@ export async function buildState() {
     nwHist: h.map((r) => r.net),
     contrib: h.map((r) => r.c),
     plan,
-    panel: await panelView(uid, accs, plan),
+    panel: await panelView(uid, accs),
     trading: await tradingState(uid),
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
     businesses: await businesses(uid),
