@@ -1,6 +1,7 @@
 import { q, currentUser } from "./db";
 import { tradingState } from "./trading";
 import { KRAKEN_CONN, REGISTER_CONN } from "./accounts";
+import { businesses } from "./business";
 import { spendingByCategory, registers } from "./moneylover";
 import { planView, TX_AUD } from "./plan";
 import { roleOf } from "./plan-calc";
@@ -98,6 +99,7 @@ export async function buildState() {
     panel: await panelView(uid, accs, plan),
     trading: await tradingState(uid),
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
+    businesses: await businesses(uid),
     registers: (await registers(uid)).map((r) => ({ n: r.name, count: r.n, from: r.desde, to: r.hasta, ago: rel(r.at, "") })),
     spending: await spendingByCategory(uid, TX_AUD),
     flow: {

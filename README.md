@@ -35,6 +35,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | --- | --- |
 | `get_system_status` | Pausa, reglas de operación, antigüedad de cada dato |
 | `get_overview`, `list_accounts`, `list_transactions` | Lectura de patrimonio, cuentas y movimientos |
+| `get_businesses`, `record_business` | Negocios aparte de lo personal: lee y registra sus totales |
 | `create_account`, `record_balance`, `import_transactions` | Crea cuentas, registra saldos (los convierte a AUD) y movimientos; descarta duplicados |
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
@@ -98,6 +99,20 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Se puede volver a subir: reconoce los movimientos por su contenido y quita los que ya no están en el período del archivo.
 - Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
 - Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
+
+## Negocios
+
+- Cada negocio se sigue aparte: invertido, ingresos y gastos acumulados a una fecha. Se cargan en Negocios o con `record_business`.
+- No suman al patrimonio. El valor de venta de los bienes y el dinero del negocio que ya está en cuentas personales son informativos.
+- Cada carga queda como historial, para ver cuánto generó entre una fecha y otra.
+
+## Inicio
+
+- Es la primera pantalla: capital propio y camino a la meta, lo que hay para decidir, avance de cada meta, gastos, cartera, cripto y la antigüedad de cada dato. `get_dashboard` da lo mismo por el conector.
+- Capital propio es todo menos la reserva de impuestos y los saldos en pesos. La historia empieza el día en que están cargadas las cuentas que suman el 80% del capital, para que cargar una cuenta no parezca una ganancia.
+- Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
+- El objetivo, la meta de capital y su fecha se editan en Plan.
+- `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.
 
 ## Plan
 

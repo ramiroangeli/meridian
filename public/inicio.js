@@ -101,8 +101,12 @@ window.Inicio = (function () {
     var top = S && S.rows.length ? S.rows[0].total : 0, all = S ? x.sum(S.rows, function (r) { return r.total; }) : 0;
     return panel(8, "Gastos e ingresos por mes", story, '<div class="chart" id="ch-mon"></div>' + table(["Mes", "Esencial", "Discrecional", "Ingreso"], Ms.slice().reverse().map(function (m) { return [dMonth(m.m + "-01"), x.money(m.e), x.money(m.d), x.money(m.i)]; }))) +
       panel(4, "En qué gastás", S && S.months ? "Promedio por mes, sobre " + S.months + (S.months === 1 ? " mes completo." : " meses completos.") : "", top ? '<div class="cat">' + S.rows.slice(0, 8).map(function (r) { return '<div title="' + (r.e ? "Esencial" : "Discrecional") + ", " + x.pct(r.total / all) + ' del gasto"><span>' + x.esc(r.c) + '</span><span class="gt"><i style="width:' + (r.total / top * 100).toFixed(1) + "%;background:var(--" + (r.e ? "s1" : "s2") + ')"></i></span><span class="num">' + x.money(r.total / S.months) + "</span></div>"; }).join("") + '</div><p class="sub">Total: ' + x.money(all / S.months) + ' por mes. <a href="#caja">Ver todas</a></p>' : x.empty("Hace falta un mes completo.")) +
-      panel(8, "Cada categoría, mes a mes", "Más claro es más gasto dentro de la misma categoría. Sirve para ver en qué mes se disparó cada una.", cats(C)) +
-      panel(4, "Gasto día por día", "Últimas 26 semanas" + (x.panel.lastMove ? ", con datos hasta el " + dShort(x.panel.lastMove) : "") + ".", '<div class="chart" id="ch-cal"></div>');
+      panel(8, "Cada categoría, mes a mes", "Más intenso es más gasto dentro de la misma categoría. Sirve para ver en qué mes se disparó cada una.", cats(C)) +
+      panel(4, "Gasto día por día", "Últimas 26 semanas" + (x.panel.lastMove ? ", con datos hasta el " + dShort(x.panel.lastMove) : "") + ".", '<div class="chart" id="ch-cal"></div>' + peaks());
+  }
+  function peaks() {
+    var P = x.panel.spend.filter(function (e) { return e.v > 0; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 4);
+    return P.length ? '<p class="k" style="margin-top:14px">Los días de más gasto</p><div class="rows ag">' + P.map(function (e) { return "<div><span>" + dfmt(e.d, { weekday: "short", day: "numeric", month: "short" }) + '</span><span class="num">' + x.money(e.v) + "</span></div>"; }).join("") + "</div>" : "";
   }
   function months() {
     var o = {}; x.panel.spendMonths.forEach(function (r) { var m = o[r.m] = o[r.m] || { m: r.m, e: 0, d: 0, i: 0 }; if (r.k === "income") m.i += r.v; else m[r.e ? "e" : "d"] += -r.v; });

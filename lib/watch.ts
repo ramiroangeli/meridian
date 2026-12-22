@@ -83,9 +83,10 @@ const REFRESH_MINUTES = 30;
 export async function refreshPrices(): Promise<{ refreshed: boolean }> {
   const u = await currentUser();
   if (u.demo || !krakenConfigured()) return { refreshed: false };
-  const got = await q(`insert into source_status (user_id, source, ok, message, synced_at) values ($1,'refresh',true,'Actualización al abrir el tablero',now())
-    on conflict (user_id, source) do update set synced_at=now() where source_status.synced_at < now() - interval '${REFRESH_MINUTES} minutes'
-      and not exists (select 1 from source_status k where k.user_id=$1 and k.source='kraken' and k.ok and k.synced_at > now() - interval '${REFRESH_MINUTES} minutes') returning 1`, [u.id]);
+  const got = await q(`insert into source_status (user_id, source, ok, message, synced_at)
+      select $1,'refresh',true,'Actualización al abrir el tablero',now()
+       where not exists (select 1 from source_status k where k.user_id=$1 and k.source='kraken' and k.ok and k.synced_at > now() - interval '${REFRESH_MINUTES} minutes')
+    on conflict (user_id, source) do update set synced_at=now() where source_status.synced_at < now() - interval '${REFRESH_MINUTES} minutes' returning 1`, [u.id]);
   if (!got.length) return { refreshed: false };
   clearTickerCache();
   const { syncError } = await syncData(u.id, []);
@@ -144,7 +145,7 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
 export async function startReal() {
   const u = await currentUser();
   if (!u.demo) return false;
-  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
+  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings", "businesses"])
     await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q("update agents set implemented=false where user_id=$1", [u.id]);
   await q("update users set demo=false, paused=false, name='Mi cuenta' where id=$1", [u.id]);

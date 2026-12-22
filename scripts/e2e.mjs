@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 33, tools.join(", "));
+check("lista de herramientas", tools.length === 35, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -229,8 +229,8 @@ if (process.env.E2E_RESET === "1") {
   check("capital propio sin impuestos ni pesos", near(dash.own, all.filter((a) => a.role !== "tax" && a.cur !== "ARS").reduce((t, a) => t + a.aud, 0)));
   check("lo pendiente aparece para decidir", dash.todo.length > 0 && dash.todo.every((t) => t.t && t.href));
   const calls0 = privateCalls;
-  await post("/api/refresh", {}); await post("/api/refresh", {});
-  check("abrir el panel dos veces lee Kraken una vez como máximo", privateCalls - calls0 <= 2, `${privateCalls - calls0} pedidos`);
+  await post("/api/refresh", {});
+  check("abrir el panel no vuelve a leer Kraken si el dato es reciente", privateCalls === calls0);
   await pl({ action: "save", plan: goals });
   const ym = new Date().toISOString().slice(0, 7);
   check("carga el ahorro del mes", (await pl({ action: "saving", month: ym, amount: 420 })).ok && (await P()).saving[0].amount === 420);
@@ -238,6 +238,13 @@ if (process.env.E2E_RESET === "1") {
   await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 100, currency: "EUR", kind: "income", external_id: "s1" }, { posted_on: "2026-10-06", amount: -40, currency: "EUR", kind: "expense", external_id: "s2" }] });
   check("el ahorro de los movimientos se calcula en AUD", near((await P()).saving.find((x) => x.month === "2026-10").amount, 60 / (0.65 / 1.08)));
   check("no importa una moneda sin cotización", (await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 1, currency: "CHF", kind: "income", external_id: "s3" }] })).err);
+  // ---------- negocio aparte (datos inventados) ----------
+  const biz = { name: "Negocio X", as_of: "2026-10-01", invested: 1000, income: 600, expenses: [{ name: "Seguro", amount: 100 }], source: src }, bz = (b) => post("/api/business", { ...biz, ...b }), B = async () => (await state()).businesses[0];
+  const nw0 = (await call("get_overview")).data.patrimonio_neto;
+  check("crea un negocio", (await bz({ units: 2 })).ok && near((await B()).calc.net, 500) && near((await B()).calc.recovered, 0.5) && (await B()).units === 2);
+  check("el conector lo actualiza sin perder lo que no indica", !(await call("record_business", { ...biz, name: "negocio x", as_of: "2026-11-01", income: 900 })).err && (await state()).businesses.length === 1 && (await B()).units === 2 && near((await B()).calc.change.net, 300));
+  check("el negocio no cambia el patrimonio", (await call("get_overview")).data.patrimonio_neto === nw0 && (await call("get_businesses")).data.length === 1);
+  check("rechaza fecha futura, monto negativo y moneda sin cotización", (await bz({ as_of: "2999-01-01" })).status === 400 && (await bz({ income: -1 })).status === 400 && (await bz({ name: "Otro", currency: "CHF" })).status === 422);
   // ---------- importar Money Lover (datos inventados) ----------
   const now = new Date(), prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7).split("-").reverse().join("/");
   const mlHead = "Id\tFecha\tCategoria\tCantidad\tMoneda\tNota\tCuenta";
