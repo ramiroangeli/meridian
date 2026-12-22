@@ -3,9 +3,9 @@ import { latestBalances } from "./state";
 import { evaluate, type Alert } from "./rules";
 import { stepMandates } from "./trading";
 import { reconcileLive } from "./live";
+import { KRAKEN_CONN, refreshArs } from "./accounts";
 import { krakenConfigured, fetchKraken, fxPerAud, priceAud, assetClass, clearTickerCache, FIAT, type OpenOrder } from "./kraken";
 
-export const KRAKEN_CONN = "API Kraken (servidor)";
 const MAX_SYSTEM_TASKS_PER_DAY = 10;
 const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -60,6 +60,10 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
   const fx = await fxPerAud();
   if (fx) { for (const [c, r] of Object.entries(fx)) await q("insert into fx_rates values ($1,$2,$3) on conflict (user_id, currency) do update set per_base=excluded.per_base", [uid, c, r]); }
   else notes.push("sin tipos de cambio nuevos");
+  // El peso solo se consulta si hay cuentas en ARS.
+  if (fx && (await q("select 1 from accounts where user_id=$1 and currency='ARS' limit 1", [uid])).length) {
+    if (!(await refreshArs(uid, fx.USD))) notes.push("sin cotización nueva del peso (BCRA)");
+  }
 
   let syncError: string | null = null, open: OpenOrder[] = [];
   if (krakenConfigured()) {

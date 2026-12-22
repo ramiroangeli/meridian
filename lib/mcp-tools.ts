@@ -5,6 +5,7 @@ import { q, currentUser, logEvent } from "./db";
 import { latestBalances, agentRows, rel } from "./state";
 import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
+import { accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN } from "./accounts";
 
 /*
  Herramientas que el Claude del usuario usa como motor de los agentes.
@@ -26,8 +27,8 @@ const RULES = [
 ];
 
 async function findAccount(uid: string, name: string) {
-  const r = await q("select id, name from accounts where user_id=$1 and lower(name)=lower($2)", [uid, name]);
-  return r[0] as { id: string; name: string } | undefined;
+  const r = await q("select id, name, currency, connection from accounts where user_id=$1 and lower(name)=lower($2)", [uid, name]);
+  return r[0] as { id: string; name: string; currency: string; connection: string } | undefined;
 }
 async function findAgent(uid: string, code: string) {
   const r = await q("select id, code, name from agents where user_id=$1 and code=upper($2)", [uid, code]);
@@ -82,23 +83,37 @@ export function registerTools(server: any) {
     return ok(rows);
   });
 
+  server.registerTool("create_account", {
+    title: "Agregar cuenta",
+    description: "Crea una cuenta (banco, bróker, billetera) que el usuario confirmó que tiene. Una por moneda, con nombre 'Entidad: MONEDA' si hay varias. No conecta nada ni mueve dinero. Después cargá el saldo con record_balance. Nunca incluyas números de cuenta ni de tarjeta.",
+    inputSchema: accountInput,
+  }, async (a: any) => {
+    const u = await currentUser();
+    try {
+      const acc = await createAccount(u.id, "Claude (conector)", a);
+      return ok({ creada: true, cuenta: acc.name, moneda: acc.currency });
+    } catch (e) { if (e instanceof AccountError) return fail(e.message); throw e; }
+  });
+
   server.registerTool("record_balance", {
     title: "Registrar saldo",
     description: "Guarda una foto del saldo de una cuenta existente, leída de una fuente confiable (API en solo lectura, extracto o dato que dio el usuario). No mueve dinero.",
     inputSchema: z.object({
       account: z.string().describe("Nombre exacto de la cuenta, como aparece en list_accounts"),
-      native_amount: z.number().nullable().describe("Saldo en la moneda de la cuenta"),
-      base_amount: z.number().describe("El mismo saldo convertido a la moneda base"),
-      as_of: z.string().datetime().optional().describe("Fecha y hora del dato en ISO 8601; por defecto, ahora"),
-      source: z.string().max(80).describe("De dónde salió el dato, por ejemplo 'API exchange' o 'CSV noviembre'"),
+      native_amount: balanceInput.shape.native_amount.describe("Saldo en la moneda de la cuenta"),
+      base_amount: balanceInput.shape.base_amount.describe("El mismo saldo convertido a la moneda base. Si falta, se convierte con la última cotización guardada"),
+      as_of: balanceInput.shape.as_of.describe("Fecha y hora del dato en ISO 8601; por defecto, ahora"),
+      source: balanceInput.shape.source.describe("De dónde salió el dato, por ejemplo 'API exchange' o 'CSV noviembre'"),
     }),
-  }, async (a: { account: string; native_amount: number | null; base_amount: number; as_of?: string; source: string }) => {
+  }, async ({ account, ...b }: any) => {
     const u = await currentUser();
-    const acc = await findAccount(u.id, a.account);
-    if (!acc) return fail(`No existe la cuenta "${a.account}". Usá list_accounts para ver los nombres.`);
-    await q("insert into balances (user_id,account_id,native_amount,base_amount,as_of,source) values ($1,$2,$3,$4,$5,$6)", [u.id, acc.id, a.native_amount, a.base_amount, a.as_of ? new Date(a.as_of) : new Date(), a.source]);
-    await logEvent(u.id, "Claude (conector)", `Saldo registrado en ${acc.name}`, `Fuente: ${a.source}`);
-    return ok({ registrado: true, cuenta: acc.name });
+    const acc = await findAccount(u.id, account);
+    if (!acc) return fail(`No existe la cuenta "${account}". Usá list_accounts para ver los nombres.`);
+    if (acc.connection === KRAKEN_CONN) return fail("Esta cuenta se actualiza sola desde Kraken. Usá refresh_data.");
+    try {
+      const r = await recordBalance(u.id, "Claude (conector)", acc, b);
+      return ok({ registrado: true, cuenta: acc.name, saldo_en_base: r.base_amount, fecha_del_dato: r.as_of, es_el_ultimo: r.is_latest });
+    } catch (e) { if (e instanceof AccountError) return fail(e.message); throw e; }
   });
 
   server.registerTool("import_transactions", {

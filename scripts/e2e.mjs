@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 27, tools.join(", "));
+check("lista de herramientas", tools.length === 28, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -86,7 +86,7 @@ if (process.env.E2E_RESET === "1") {
   const SECRET = process.env.KRAKEN_API_SECRET, D = 86400;
   const sign = (path, nonce, body) => createHmac("sha512", Buffer.from(SECRET, "base64")).update(Buffer.concat([Buffer.from(path), createHash("sha256").update(nonce + body).digest()])).digest("base64");
   const PRICES = { ADAUSD: 0.78, DOGEUSD: 0.25, ADAAUD: 1.2, PEPEAUD: 0.00002, ETHAUD: 5000, SOLAUD: 300, XRPAUD: 3.5, USDCAUD: 1.54, XBTAUD: 140000, HYPEUSD: 40, AUDUSD: 0.65, EURUSD: 1.08, USDCUSD: 1, BABYUSD: 0.02 };
-  let privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
+  let bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
   const ORDERS = {}; // órdenes reales simuladas: mercado se completa al instante; stop-loss se ejecuta si el precio lo toca
   const META = { XBTAUD: ["0.00005", 1, "XXBTZAUD", "XXBT"], ETHAUD: ["0.002", 2, "XETHZAUD", "XETH"], SOLAUD: ["0.02", 2, "SOLAUD", "SOL"], XRPAUD: ["2", 5, "XXRPZAUD", "XXRP"], USDCAUD: ["5", 4, "USDCAUD", "USDC"], ADAAUD: ["5", 5, "ADAAUD", "ADA"], PEPEAUD: ["100000", 9, "PEPEAUD", "PEPE"], AUDUSD: ["5", 5, "AUDUSD", "ZAUD", "ZUSD"], ADAUSD: ["5", 6, "ADAUSD", "ADA", "ZUSD"], DOGEUSD: ["50", 7, "XDGUSD", "XXDG", "ZUSD"], USDCUSD: ["5", 4, "USDCUSD", "USDC", "ZUSD"] };
   const VOL = { ADAAUD: 500000, PEPEAUD: 50000000, ADAUSD: 1000000, DOGEUSD: 10000000 }; // PEPE: AUD 1.000 en 24 h, no pasa el filtro
@@ -105,6 +105,7 @@ if (process.env.E2E_RESET === "1") {
   const mock = http.createServer((req, res) => {
     let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => {
       const u = new URL(req.url, "http://x"), send = (o) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(o)); };
+      if (u.pathname === "/estadisticascambiarias/v1.0/Cotizaciones/USD") { bcraCalls++; return send({ status: 200, results: [{ fecha: "2026-12-21", detalle: [{ codigoMoneda: "USD", tipoPase: 1, tipoCotizacion: 1500 }] }] }); }
       if (u.pathname === "/0/public/OHLC") return send({ error: [], result: { XXBTZAUD: candles(), last: 0 } });
       if (u.pathname === "/0/public/AssetPairs") {
         const info = (alt) => { const mt = META[alt]; return { altname: alt, base: mt[3], quote: mt[4] || "ZAUD", status: "online", ordermin: mt[0], costmin: "0.5", lot_decimals: 8, pair_decimals: mt[1] }; };
@@ -166,6 +167,39 @@ if (process.env.E2E_RESET === "1") {
   check("refresh_data respeta 5 minutos entre corridas", (await call("refresh_data")).err);
   check("cron sin secreto rechazado", (await fetch(BASE + "/api/cron/watch")).status === 401);
   check("cron con secreto corre", (await fetch(BASE + "/api/cron/watch", { headers: { authorization: "Bearer " + process.env.CRON_SECRET } })).ok);
+  // ---------- cuentas cargadas a mano ----------
+  const acc = (account, balance) => post("/api/accounts", { account, balance }), near = (x, y) => Math.abs(x - y) < 0.01;
+  const find = async (n) => (await state()).accounts.find((a) => a.n === n);
+  const cba = { name: "Banco de prueba", kind: "Banco", zone: "AU", currency: "AUD" }, src = "prueba";
+  check("alta de cuenta con saldo", (await acc(cba, { native_amount: 1500.5, source: src })).ok && near((await find("Banco de prueba")).aud, 1500.5));
+  check("nombre repetido rechazado", (await acc({ ...cba, name: "BANCO de prueba" })).status === 409);
+  check("rechaza números de cuenta en el nombre", (await acc({ ...cba, name: "Banco 1234 5678" })).status === 400);
+  check("rechaza nombres de Kraken", (await acc({ ...cba, name: "Kraken: BTC2" })).status === 400);
+  check("rechaza tipo inválido", (await acc({ ...cba, name: "Otra", kind: "Nada" })).status === 400);
+  check("rechaza fecha futura sin dejar la cuenta creada", (await acc({ ...cba, name: "Futura" }, { native_amount: 1, as_of: new Date(Date.now() + 2 * D * 1000).toISOString(), source: src })).status === 400 && !(await find("Futura")));
+  check("sin cotización pide el equivalente", (await acc({ ...cba, name: "Franco", currency: "CHF" }, { native_amount: 10, source: src })).status === 422 && !(await find("Franco")));
+  check("con equivalente la acepta", (await acc({ ...cba, name: "Franco", currency: "CHF" }, { native_amount: 10, base_amount: 18, source: src })).ok && near((await find("Franco")).aud, 18));
+  check("EUR se convierte a AUD", (await acc({ ...cba, name: "Euro", zone: "UE", currency: "eur" }, { native_amount: 100, source: src })).ok && near((await find("Euro")).aud, 100 / (0.65 / 1.08)));
+  check("ARS usa el dólar oficial del BCRA", (await acc({ ...cba, name: "Pesos", zone: "AR", currency: "ARS" }, { native_amount: 97500, source: src })).ok && near((await find("Pesos")).aud, 100) && bcraCalls === 1);
+  check("cuenta sin saldo", (await acc({ ...cba, name: "Vacía" })).ok && (await find("Vacía")).age === 999999);
+  const bank = await find("Banco de prueba"), upd = (id, b) => post("/api/accounts/" + id, { source: src, ...b });
+  check("actualizar saldo", (await upd(bank.id, { native_amount: 1600 })).ok && near((await find("Banco de prueba")).aud, 1600));
+  const older = await (await upd(bank.id, { native_amount: 5, as_of: "2026-01-01T12:00:00Z" })).json();
+  check("un saldo viejo no reemplaza al último", older.balance.is_latest === false && near((await find("Banco de prueba")).aud, 1600));
+  const kr = await find("Kraken: BTC");
+  check("Kraken no se edita ni se borra a mano", !kr.manual && (await upd(kr.id, { native_amount: 1 })).status === 409 && (await fetch(BASE + "/api/accounts/" + kr.id, { method: "DELETE" })).status === 409);
+  check("el conector crea la cuenta", !(await call("create_account", { ...cba, name: "Desde conector", currency: "USD", zone: "US", kind: "Bróker", asset_class: "ETF renta variable" })).err);
+  const rb = await call("record_balance", { account: "Desde conector", native_amount: 65, source: src });
+  check("el conector carga saldo y lo convierte", !rb.err && near(rb.data.saldo_en_base, 100), rb.text.slice(0, 120));
+  check("el conector no pisa un saldo de Kraken", (await call("record_balance", { account: "Kraken: BTC", native_amount: 1, base_amount: 1, source: src })).err);
+  await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-11-10", amount: -5, currency: "EUR", kind: "expense", external_id: "e1" }] });
+  const del = async (n) => (await fetch(BASE + "/api/accounts/" + (await find(n)).id, { method: "DELETE" })).status;
+  check("no borra una cuenta con movimientos", (await del("Euro")) === 409);
+  check("borra una cuenta cargada por error", (await del("Vacía")) === 200 && !(await find("Vacía")));
+  await post("/api/sync", {});
+  const f2 = await state();
+  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 8 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+
   // ---------- mandato de trading simulado ----------
   const tr = (b) => post("/api/trading", b);
   check("piso mayor que capital es rechazado", (await tr({ action: "create", capital: 2000, floor: 2500, target: 5000 })).status === 400);
