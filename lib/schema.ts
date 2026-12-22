@@ -183,17 +183,6 @@ export const SCHEMA: string[] = [
      user_id uuid not null references users(id) on delete cascade,
      month text not null, amount numeric not null,
      primary key (user_id, month))`,
-  `create table if not exists businesses (
-     id uuid primary key default gen_random_uuid(),
-     user_id uuid not null references users(id) on delete cascade,
-     name text not null, currency text not null default 'AUD',
-     started_on text, units int, asset_value numeric, cash_in_accounts numeric,
-     created_at timestamptz not null default now(), unique (user_id, name))`,
-  `create table if not exists business_reports (
-     business_id uuid not null references businesses(id) on delete cascade,
-     as_of text not null, invested numeric not null, income numeric not null,
-     expenses jsonb not null default '[]', source text not null, created_at timestamptz not null default now(),
-     primary key (business_id, as_of))`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "businesses", "business_reports"];
+export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings"];
