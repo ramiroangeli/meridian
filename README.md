@@ -106,6 +106,14 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - No suman al patrimonio. El valor de venta de los bienes y el dinero del negocio que ya está en cuentas personales son informativos.
 - Cada carga queda como historial, para ver cuánto generó entre una fecha y otra.
 
+## Inicio
+
+- Es la primera pantalla: capital propio y camino a la meta, lo que hay para decidir, avance de cada meta, gastos, cartera, cripto y la antigüedad de cada dato. `get_dashboard` da lo mismo por el conector.
+- Capital propio es todo menos la reserva de impuestos y los saldos en pesos. La historia empieza el día en que están cargadas las cuentas que suman el 80% del capital, para que cargar una cuenta no parezca una ganancia.
+- Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
+- El objetivo, la meta de capital y su fecha se editan en Plan.
+- `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.
+
 ## Plan
 
 - Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente; el efectivo sin uso claro queda "Sin asignar" y nunca cuenta como invertible.

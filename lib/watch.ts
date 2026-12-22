@@ -45,19 +45,8 @@ async function syncKraken(uid: string, fx: { USD: number; EUR: number } | null) 
   return { holdings: seen.size, total, open, noPrice };
 }
 
-export type WatchResult = { ok: boolean; summary: string; alerts: string[]; tasks: number };
-
-export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<WatchResult> {
-  clearTickerCache();
-  const u = await currentUser();
-  // El mandato de trading usa precios públicos de Kraken, así que corre también con datos de ejemplo.
-  let tradeNote: string | null = null;
-  try { tradeNote = await stepMandates(u.id); } catch (e: any) { tradeNote = "Trading con error: " + (e?.message || "desconocido"); }
-  try { const ln = await reconcileLive(u.id); if (ln) tradeNote = tradeNote ? tradeNote + ". " + ln : ln; } catch (e: any) { tradeNote = (tradeNote ? tradeNote + ". " : "") + "Mandato real con error: " + (e?.message || "desconocido"); }
-  if (u.demo) return { ok: true, summary: "Datos de ejemplo: la vigilancia se activa cuando empieces con tus datos." + (tradeNote ? " " + tradeNote + "." : ""), alerts: [], tasks: 0 };
-  const uid = u.id, notes: string[] = [];
-  if (tradeNote) notes.push(tradeNote);
-
+// Trae cotizaciones y Kraken, y guarda la foto del mes. Solo lee: no corre reglas ni toca el mandato de trading.
+async function syncData(uid: string, notes: string[]) {
   const fx = await fxPerAud();
   if (fx) { for (const [c, r] of Object.entries(fx)) await q("insert into fx_rates values ($1,$2,$3) on conflict (user_id, currency) do update set per_base=excluded.per_base", [uid, c, r]); }
   else notes.push("sin tipos de cambio nuevos");
@@ -86,6 +75,38 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
   const liab = (await q("select coalesce(sum(base_amount),0)::float8 as t from liabilities where user_id=$1", [uid]))[0].t;
   await q("insert into net_worth_history (user_id, month, net, contributions) values ($1,$2,$3,null) on conflict (user_id, month) do update set net=excluded.net",
     [uid, new Date().toISOString().slice(0, 7), assets - liab]);
+  return { accs, liab, open, syncError };
+}
+
+const REFRESH_MINUTES = 30;
+// Actualización liviana al abrir el tablero. La marca se toma antes de leer, para que dos pestañas no consulten a la vez.
+export async function refreshPrices(): Promise<{ refreshed: boolean }> {
+  const u = await currentUser();
+  if (u.demo || !krakenConfigured()) return { refreshed: false };
+  const got = await q(`insert into source_status (user_id, source, ok, message, synced_at)
+      select $1,'refresh',true,'Actualización al abrir el tablero',now()
+       where not exists (select 1 from source_status k where k.user_id=$1 and k.source='kraken' and k.ok and k.synced_at > now() - interval '${REFRESH_MINUTES} minutes')
+    on conflict (user_id, source) do update set synced_at=now() where source_status.synced_at < now() - interval '${REFRESH_MINUTES} minutes' returning 1`, [u.id]);
+  if (!got.length) return { refreshed: false };
+  clearTickerCache();
+  const { syncError } = await syncData(u.id, []);
+  return { refreshed: !syncError };
+}
+
+export type WatchResult = { ok: boolean; summary: string; alerts: string[]; tasks: number };
+
+export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<WatchResult> {
+  clearTickerCache();
+  const u = await currentUser();
+  // El mandato de trading usa precios públicos de Kraken, así que corre también con datos de ejemplo.
+  let tradeNote: string | null = null;
+  try { tradeNote = await stepMandates(u.id); } catch (e: any) { tradeNote = "Trading con error: " + (e?.message || "desconocido"); }
+  try { const ln = await reconcileLive(u.id); if (ln) tradeNote = tradeNote ? tradeNote + ". " + ln : ln; } catch (e: any) { tradeNote = (tradeNote ? tradeNote + ". " : "") + "Mandato real con error: " + (e?.message || "desconocido"); }
+  if (u.demo) return { ok: true, summary: "Datos de ejemplo: la vigilancia se activa cuando empieces con tus datos." + (tradeNote ? " " + tradeNote + "." : ""), alerts: [], tasks: 0 };
+  const uid = u.id, notes: string[] = [];
+  if (tradeNote) notes.push(tradeNote);
+
+  const { accs, liab, open, syncError } = await syncData(uid, notes);
 
   // Reglas
   const held = accs.filter((a) => a.connection === KRAKEN_CONN && (a.base_amount ?? 0) > 0 && !FIAT.has(a.currency)).map((a) => a.currency);

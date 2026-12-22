@@ -7,7 +7,9 @@ export const ROLE_NAMES: Record<Role | "none", string> = {
 };
 export const OUTSIDE = "Fuera del objetivo";
 
-export type PlanConfig = { emergency: number | null; cryptoCap: number | null; saving: number | null; mix: { name: string; pct: number }[] };
+export type PlanConfig = { emergency: number | null; cryptoCap: number | null; saving: number | null; mix: { name: string; pct: number }[];
+  // Meta de largo plazo. Los planes guardados antes de sumar estos campos no los tienen.
+  capital?: number | null; until?: string | null; statement?: string | null };
 export type PlanPosition = { name: string; grp: string; amount: number };
 export type PlanAccount = { name: string; purpose: string; cls: string; role: string | null; aud: number; positions: PlanPosition[] };
 export type SavingRow = { month: string; amount: number; source: "a mano" | "movimientos" };

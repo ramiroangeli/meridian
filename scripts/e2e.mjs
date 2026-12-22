@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 34, tools.join(", "));
+check("lista de herramientas", tools.length === 35, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -221,6 +221,17 @@ if (process.env.E2E_RESET === "1") {
   const mx = (await call("get_plan")).data.cartera;
   check("compara la cartera con el objetivo", near(mx.rows[0].aud, 20) && near(mx.rows[0].diff, -50) && near(mx.rows[1].diff, 50) && mx.next === "Mundo", JSON.stringify(mx.rows));
   check("no detalla posiciones de una cuenta de efectivo", (await pl({ action: "positions", id: bank.id, rows: [] })).status === 400);
+  // ---------- panel de inicio ----------
+  check("la meta de capital se guarda y el conector la ve", (await pl({ action: "save", plan: { ...goals, capital: 999999, until: "2099-06-30", statement: "Meta de prueba" } })).ok && (await call("get_dashboard")).data.objetivo === "Meta de prueba");
+  check("una propuesta parcial conserva la meta", !(await call("suggest_plan", { saving: 600 })).err && (await P()).draft.capital === 999999 && (await pl({ action: "discard" })).ok);
+  check("rechaza una fecha inválida", (await pl({ action: "save", plan: { ...goals, until: "junio" } })).status === 400);
+  const dash = (await state()).panel, all = (await state()).accounts;
+  check("capital propio sin impuestos ni pesos", near(dash.own, all.filter((a) => a.role !== "tax" && a.cur !== "ARS").reduce((t, a) => t + a.aud, 0)));
+  check("lo pendiente aparece para decidir", dash.todo.length > 0 && dash.todo.every((t) => t.t && t.href));
+  const calls0 = privateCalls;
+  await post("/api/refresh", {});
+  check("abrir el panel no vuelve a leer Kraken si el dato es reciente", privateCalls === calls0);
+  await pl({ action: "save", plan: goals });
   const ym = new Date().toISOString().slice(0, 7);
   check("carga el ahorro del mes", (await pl({ action: "saving", month: ym, amount: 420 })).ok && (await P()).saving[0].amount === 420);
   check("rechaza un mes futuro", (await pl({ action: "saving", month: "2999-01", amount: 1 })).status === 400);
