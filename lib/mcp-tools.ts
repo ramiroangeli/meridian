@@ -5,9 +5,9 @@ import { q, currentUser, logEvent } from "./db";
 import { latestBalances, agentRows, rel } from "./state";
 import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
-import { planInput, positionsInput, roleInput, planView, suggestPlan, setRole, setPositions } from "./plan";
+import { goalInput, positionsInput, roleInput, planView, setGoal, setRole, setPositions } from "./plan";
 import { panelView } from "./panel";
-import { roleOf, ROLE_NAMES, OUTSIDE } from "./plan-calc";
+import { roleOf, ROLE_NAMES } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
 /*
@@ -366,35 +366,39 @@ export function registerWatchTools(server: any) {
 export function registerPlanTools(server: any) {
   server.registerTool("get_dashboard", {
     title: "Panel de inicio",
-    description: "Lo mismo que el usuario ve al abrir Meridiano: objetivo, capital propio y ritmo hacia la meta, qué cambió en 7 y 30 días (precio aparte de movimientos), gasto por mes y categoría, y qué tiene para decidir. Empezá por acá para un resumen o una revisión. Montos en AUD. Si 'confirmado' es false, los objetivos son una propuesta.",
+    description: "Lo mismo que el usuario ve al abrir Meridiano: total y cuentas, valor de cada cuenta mes a mes, qué cambió en 7 y 30 días (precio aparte de movimientos), gasto por mes y categoría, y qué tiene pendiente. Empezá por acá para un resumen o una revisión. Montos en AUD; 'cambio' trae cuántos USD o EUR vale un AUD. Un mes con 'parte_cargada' baja es parcial: no lo compares.",
     inputSchema: z.object({}),
   }, async () => {
-    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs), d = await panelView(u.id, accs, p);
-    return ok({ objetivo: p.config.statement ?? null, confirmado: p.confirmed, capital_propio: d.own, meta_de_capital: p.config.capital ?? null, fecha_de_la_meta: p.config.until ?? null, ritmo: d.pace,
-      patrimonio_total: p.calc.total, reserva_de_emergencia: p.calc.emergency, cripto: p.calc.crypto, ahorro_por_mes: p.saving,
+    const u = await currentUser(), accs = await latestBalances(u.id), d = await panelView(u.id, accs), m = d.monthly;
+    const fx = await q("select currency, per_base::float8 as r from fx_rates where user_id=$1 and currency in ('USD','EUR')", [u.id]);
+    return ok({ total: d.total, cambio: Object.fromEntries(fx.map((f) => [f.currency, f.r])),
+      cuentas: accs.map((a) => ({ cuenta: a.name, clase: a.asset_class, pais: a.zone, moneda: a.currency, saldo: a.native_amount, aud: a.base_amount, dato_del: a.as_of })),
+      mes_a_mes: m.months.map((mes, i) => ({ mes, parte_cargada: m.covered[i], cuentas: Object.fromEntries(m.rows.filter((r) => r.v[i]).map((r) => [r.n, r.v[i]!.aud])) })),
       cambios: d.change.map((c) => ({ dias: c.days, desde: c.from, por_precio: c.price, por_movimientos: c.moves, parte_del_patrimonio_medida: c.covered, cuentas: c.rows })),
-      para_decidir: d.todo.map((t) => ({ nivel: t.lvl, tema: t.t, detalle: t.d, monto_aud: t.aud ?? null })), gasto_por_mes_y_categoria: d.spendMonths.filter((r) => r.k === "expense").map((r) => ({ mes: r.m, categoria: r.c || "Sin categoría", esencial: r.e, monto: -r.v })), ultimo_movimiento: d.lastMove, kraken_actualizado: d.krakenAt });
+      gasto_por_mes_y_categoria: d.spendMonths.filter((r) => r.k === "expense").map((r) => ({ mes: r.m, categoria: r.c || "Sin categoría", esencial: r.e, monto: -r.v })),
+      pendiente: d.todo.map((t) => ({ nivel: t.lvl, tema: t.t, detalle: t.d })), ultimo_movimiento: d.lastMove, kraken_actualizado: d.krakenAt });
   });
 
   server.registerTool("get_plan", {
-    title: "Plan: reservas, objetivo y ahorro",
-    description: "Cuánto dinero está reservado y cuánto es invertible, cartera real contra objetivo y ahorro por mes. Montos en AUD. Si 'confirmado' es false, los objetivos son una propuesta que el usuario todavía no aceptó.",
+    title: "Plan: reparto real y ahorro",
+    description: "Cuánto tiene el usuario y cómo está repartido hoy: por segmento, por destino del dinero y por posición. También el ahorro por mes y la meta de ahorro extra. Montos en AUD. El usuario no quiere porcentajes objetivo ni topes: describí lo que hay, sin medirlo contra un ideal.",
     inputSchema: z.object({}),
   }, async () => {
-    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs);
-    return ok({ confirmado: p.confirmed, objetivos: p.config, propuesta_pendiente: p.draft, por_destino: Object.fromEntries(Object.entries(p.calc.by).map(([k, v]) => [ROLE_NAMES[k as keyof typeof ROLE_NAMES], v])),
-      reserva_de_emergencia: p.calc.emergency, efectivo_para_invertir: p.calc.ready, ya_invertido: p.calc.invested, cripto: p.calc.crypto, cartera: p.calc.mix, ahorro_por_mes: p.saving,
-      posiciones: accs.filter((a) => a.positions?.length).map((a) => ({ cuenta: a.name, moneda: a.currency, cargadas: a.positions_at, detalle: a.positions })) });
+    const u = await currentUser(), accs = await latestBalances(u.id), p = await planView(u.id, accs), c = p.calc;
+    return ok({ total: c.total, efectivo: c.cash, invertido: c.invested, efectivo_para_invertir: c.ready, por_segmento: c.segments,
+      por_destino: Object.fromEntries(Object.entries(c.by).map(([k, v]) => [ROLE_NAMES[k as keyof typeof ROLE_NAMES], v])),
+      etf_y_acciones: c.holdings, ahorro_extra: p.extra, ahorro_por_mes: p.saving,
+      posiciones: accs.filter((a) => a.positions?.length).map((a) => ({ cuenta: a.name, moneda: a.currency, cargadas: a.positions_at, detalle: a.positions.map((x: any) => ({ nombre: x.name, valor: x.amount })) })) });
   });
 
-  server.registerTool("suggest_plan", {
-    title: "Proponer objetivos del plan",
-    description: "Deja objetivos propuestos para que el usuario los confirme o cambie en la pantalla Plan. No reemplaza los que ya confirmó. Lo que no indiques queda como está. Montos en AUD; los grupos de mix suman 100.",
-    inputSchema: planInput.partial(),
-  }, async (a: any) => {
+  server.registerTool("set_saving_goal", {
+    title: "Fijar el ahorro extra de un período",
+    description: "Guarda cuánto quiere ahorrar el usuario en total entre dos meses (AAAA-MM), en AUD. Usala solo con un monto y un período que el usuario pidió: no propongas metas por este medio.",
+    inputSchema: goalInput,
+  }, async (g: any) => {
     const u = await currentUser();
-    if (u.paused) return fail(PAUSED);
-    return ok({ propuesta: await suggestPlan(u.id, "Claude (conector)", a), estado: "pendiente de confirmación en el tablero" });
+    await setGoal(u.id, "Claude (conector)", g);
+    return ok({ guardado: true, ahorro_extra: g });
   });
 
   server.registerTool("set_account_role", {
@@ -410,7 +414,7 @@ export function registerPlanTools(server: any) {
 
   server.registerTool("record_positions", {
     title: "Registrar posiciones de una cuenta",
-    description: `Reemplaza el detalle de posiciones de una cuenta de ETF, acciones o renta fija. Cada una con su valor en la moneda de la cuenta y el grupo del objetivo al que pertenece (o '${OUTSIDE}'). No cambia el saldo ni opera.`,
+    description: `Reemplaza el detalle de posiciones de una cuenta de ETF, acciones o renta fija. Cada una con su nombre y su valor en la moneda de la cuenta. No cambia el saldo ni opera.`,
     inputSchema: z.object({ account: z.string().describe("Nombre exacto, como en list_accounts"), positions: positionsInput }),
   }, async (a: any) => {
     const u = await currentUser(), acc = await findAccount(u.id, a.account);

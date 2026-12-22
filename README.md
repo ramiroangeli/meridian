@@ -100,13 +100,22 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
 - Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
 
+## Inicio
+
+- Es la primera pantalla: total en AUD, USD y EUR, por tipo de activo y por lugar, valor de cada cuenta mes a mes, gastos, pendientes, cripto y tus ETF. `get_dashboard` da lo mismo por el conector.
+- La moneda se elige arriba a la derecha y queda recordada en ese navegador. Todo se convierte al último cambio leído, también los meses anteriores: así la moneda elegida no cambia la comparación entre meses.
+- Los saldos en USD y EUR se valúan en AUD al último cambio; las cuentas en pesos conservan el valor del día en que se cargaron.
+- Mes a mes usa el último saldo de cada cuenta. Si un mes no se cargó, repite el anterior y lo marca. Un mes con menos del 80% del total cargado aparece en gris, como parcial.
+- Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
+- `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.
+
 ## Plan
 
-- Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente; el efectivo sin uso claro queda "Sin asignar" y nunca cuenta como invertible.
-- Los objetivos (reserva, ahorro mensual, tope de cripto y reparto de ETF y acciones) los confirma solo el usuario. El conector puede dejar una propuesta con `suggest_plan`, que no reemplaza lo confirmado.
-- La cartera real se compara con el objetivo a partir de las posiciones de cada cuenta, que reparten su saldo en proporción.
+- Muestra cuánto hay y cómo está repartido: por segmento, por destino del dinero y por posición de ETF y acciones. No lo compara con porcentajes ideales ni topes, por decisión del usuario.
+- Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente. Lo que no es dinero ni inversión (un vehículo, por ejemplo) figura como "Otros bienes".
+- La única meta es el ahorro extra: un total entre dos meses, editable. Se guarda en `plans.data.extra`.
 - El ahorro del mes sale de los movimientos, convertidos a AUD con la última cotización, o de un monto cargado a mano, que tiene prioridad.
-- `lib/plan-calc.ts` tiene los cálculos y `scripts/plan-test.mjs`, sus pruebas. Herramientas: `get_plan`, `suggest_plan`, `set_account_role`, `record_positions`.
+- `lib/plan-calc.ts` tiene los cálculos y `scripts/plan-test.mjs`, sus pruebas. Herramientas: `get_plan`, `set_saving_goal`, `set_account_role`, `record_positions`.
 
 ## Trading (modo simulado)
 
