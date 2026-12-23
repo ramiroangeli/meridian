@@ -376,11 +376,24 @@
 
     // barra de salas
     var chips = {};
-    function chip(label, fn, id) { var b = document.createElement("button"); b.type = "button"; b.className = "of-chip"; b.textContent = label; b.addEventListener("click", function () { stopTour(); fn(); }); bar.appendChild(b); if (id) chips[id] = b; return b; }
+    function chip(label, fn, id, box) { var b = document.createElement("button"); b.type = "button"; b.className = "of-chip"; b.textContent = label; b.addEventListener("click", function () { stopTour(); fn(); }); (box || bar).appendChild(b); if (id) chips[id] = b; return b; }
     chip("Vista general", function () { overview(); mark("all"); }, "all");
-    ROOMS.forEach(function (R) { chip(R.name, function () { goRoom(R.id); }, R.id); });
+    // Desplegable de áreas: cae en vertical sobre el lado izquierdo. En pantallas angostas se cierra al elegir, porque tapa la oficina.
+    var menuBtn = document.createElement("button"), menu = document.createElement("div");
+    menuBtn.type = "button"; menuBtn.id = "of-areas"; menuBtn.className = "of-chip of-areas"; menuBtn.setAttribute("aria-controls", "of-menu");
+    menu.id = "of-menu"; menu.className = "of-menu"; menu.setAttribute("role", "group"); menu.setAttribute("aria-label", "Áreas de la oficina");
+    function openMenu(on) { menu.hidden = !on; menuBtn.setAttribute("aria-expanded", on); }
+    menuBtn.addEventListener("click", function () { openMenu(menu.hidden); });
+    bar.addEventListener("keydown", function (e) { if (e.key === "Escape" && !menu.hidden) { openMenu(false); menuBtn.focus(); } });
+    bar.appendChild(menuBtn); bar.appendChild(menu); openMenu(false);
+    ROOMS.forEach(function (R) {
+      var b = chip(R.name, function () { goRoom(R.id); if (stage.clientWidth < 560) { openMenu(false); menuBtn.focus({ preventScroll: true }); } }, R.id, menu), dot = document.createElement("i");
+      dot.style.background = R.area ? AREAS[R.area].c : "var(--muted)"; b.insertBefore(dot, b.firstChild);
+    });
     var tourBtn = document.createElement("button"); tourBtn.type = "button"; tourBtn.className = "of-chip of-tour"; tourBtn.textContent = "Recorrido guiado"; stage.appendChild(tourBtn);
-    function mark(id) { Object.keys(chips).forEach(function (k) { chips[k].setAttribute("aria-pressed", k === id); }); }
+    function mark(id) { Object.keys(chips).forEach(function (k) { chips[k].setAttribute("aria-pressed", k === id); });
+      var R = ROOMS.filter(function (r) { return r.id === id; })[0]; menuBtn.textContent = R ? "Áreas: " + R.name : "Áreas"; menuBtn.classList.toggle("on", !!R);
+    }
     var tour = null, tourIdx = 0;
     function stopTour() { if (tour) { clearInterval(tour); tour = null; tourBtn.setAttribute("aria-pressed", false); } }
     tourBtn.addEventListener("click", function () {
