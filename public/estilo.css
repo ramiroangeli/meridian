@@ -127,6 +127,14 @@ option{background:var(--surface);color:var(--ink)}
 .gcat button[data-cat]:hover,.gcat button[aria-expanded="true"]{background:var(--hover)}
 .of-tag,.of-chip{background:color-mix(in srgb,var(--surface) 88%,transparent)}
 
+/* chat de Agentes: globos y opciones translúcidos, como el resto */
+.ch-list button[data-chan]{border-radius:14px;transition:background-color var(--t-hover)}
+.ch-list button[data-chan]:hover{background:var(--hover)}
+.ch-list button[aria-pressed="true"],.me .ch-c{background:color-mix(in srgb,var(--accent-soft) 80%,transparent)}
+.ch-c{background:var(--hover);border-radius:6px 16px 16px 16px}
+.me .ch-c{border-radius:16px 6px 16px 16px}
+#chatForm textarea{background:var(--field);border-radius:14px}
+
 /* ---------- ventana de Apariencia ---------- */
 .look{position:fixed;inset:auto;margin:0;width:min(330px,calc(100vw - 24px));padding:16px;border:0;border-radius:24px;color:var(--ink);background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:var(--lift-float);
   -webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);transform-origin:80% 0}

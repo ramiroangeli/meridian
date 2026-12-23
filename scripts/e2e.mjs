@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 33, tools.join(", "));
+check("lista de herramientas", tools.length === 35, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -73,7 +73,30 @@ const mine = (await state()).tasks.find((t) => t.t === ut);
 check("la tarea del usuario llega a Hana", mine && mine.from === "user" && mine.to === "H");
 check("el usuario la cancela", (await post("/api/tasks/" + mine.id, {})).ok && (await state()).tasks.find((t) => t.id === mine.id).st === "cancelled");
 
+// ---------- chat ----------
+const chat = async () => (await (await fetch(BASE + "/api/chat")).json()).items;
+const hi = "Prueba de chat " + Date.now().toString(36); // en letras: un número largo se rechaza
+check("el usuario le escribe a un agente", (await post("/api/chat", { to: "K", body: hi })).ok);
+check("mensaje vacío, agente inexistente y número de tarjeta rechazados", (await post("/api/chat", { to: "K", body: " " })).status === 400 && (await post("/api/chat", { to: "Z", body: "hola" })).status === 400 && (await post("/api/chat", { to: "K", body: "es 4111 1111 1111 1111" })).status === 400);
+check("fechas y montos sí pasan", (await post("/api/chat", { to: "K", body: "Al 2026-12-23 14:30 tengo AUD 10.000.000" })).ok);
+check("figura sin responder", (await chat()).some((m) => m.text === hi && m.pending) && (await call("get_system_status")).data.mensajes_del_usuario_sin_responder.some((m) => m.agente === "K" && m.mensajes >= 2));
+check("el agente lo recibe al empezar", (await call("get_agent_brief", { agent_code: "K" })).data.mensajes_del_usuario_sin_responder.some((m) => m.mensaje === hi));
+check("leerlo no lo da por respondido", (await chat()).find((m) => m.text === hi).pending);
+check("el agente contesta", !(await call("send_message", { from_agent: "K", to: "user", body: "Respuesta a " + hi })).err);
+let ch = await chat();
+check("queda respondido y en orden", !ch.find((m) => m.text === hi).pending && ch.findIndex((m) => m.text === hi) < ch.findIndex((m) => m.text === "Respuesta a " + hi));
+check("mensaje entre agentes, entregado una sola vez", !(await call("send_message", { from_agent: "B", to: "C", body: "Entre agentes " + hi })).err && (await call("get_agent_brief", { agent_code: "C" })).data.mensajes_de_colegas.some((m) => m.de === "B" && m.mensaje.includes(hi)) && !(await call("get_agent_brief", { agent_code: "C" })).data.mensajes_de_colegas.some((m) => m.mensaje.includes(hi)));
+check("un agente no se escribe a sí mismo ni a quien no existe", (await call("send_message", { from_agent: "B", to: "B", body: "x" })).err && (await call("send_message", { from_agent: "B", to: "Z", body: "x" })).err);
+await post("/api/chat", { to: "D", body: "Pendiente " + hi });
+check("registra una charla de Claude", (await call("log_conversation", { agent_code: "D", messages: [{ who: "user", text: "Pregunta " + hi }, { who: "agent", text: "Contesto " + hi }] })).data.registrados === 2);
+ch = await chat();
+const ia = ch.findIndex((m) => m.text === "Pregunta " + hi), ib = ch.findIndex((m) => m.text === "Contesto " + hi);
+check("la charla conserva orden y origen, y no da por respondido lo escrito en la app", ia >= 0 && ia < ib && ch[ia].from === "user" && ch[ia].src === "claude" && ch.find((m) => m.text === "Pendiente " + hi).pending);
+check("el chat junta tareas con su respuesta, cierres para Alma y propuestas", ch.some((m) => m.k === "task" && m.title === ttitle) && ch.some((m) => m.k === "reply" && m.title === ttitle && m.from === "I" && m.to === "B") && ch.some((m) => m.k === "run" && m.from === "C" && m.to === "A") && ch.some((m) => m.k === "prop" && m.title === title && m.st === "rejected"));
+check("Alma recibe los cierres del equipo", (await call("get_agent_brief", { agent_code: "A" })).data.informes_del_equipo.some((r) => r.agente === "C"));
+
 await post("/api/pause", { paused: true });
+check("en pausa, los agentes no escriben", (await call("send_message", { from_agent: "B", to: "user", body: "no debería" })).err && (await call("log_conversation", { agent_code: "B", messages: [{ who: "user", text: "no debería" }] })).err);
 check("en pausa, no se asignan tareas", (await call("assign_task", { from_agent: "B", to_agent: "I", title: "En pausa prueba", detail: "no debería" })).err);
 const blocked = await call("start_agent_run", { agent_code: "C", task: "No debería iniciar" });
 check("en pausa, el agente no puede iniciar", blocked.err, blocked.text.slice(0, 40));
