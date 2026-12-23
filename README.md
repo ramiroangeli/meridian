@@ -49,6 +49,8 @@ lib/mcp-tools.ts   herramientas del conector
 lib/auth.ts        sesión del tablero y token del conector
 app/api/           estado, ingreso, pausa, propuestas, conector MCP
 public/tablero.html  tablero
+public/estilo.css    colores, vidrio, fondo y movimiento de todas las pantallas
+public/estilo.js     ventana de Apariencia y animaciones compartidas
 public/oficina.js    oficina 3D: nueve salas por área, personas animadas según su estado
 lib/org.ts         organigrama: persona, puesto, área y modelo sugerido de cada agente
 scripts/e2e.mjs    prueba de punta a punta
@@ -99,6 +101,14 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Se puede volver a subir: reconoce los movimientos por su contenido y quita los que ya no están en el período del archivo.
 - Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
 - Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
+
+## Estilo
+
+- Tarjetas de vidrio sobre un fondo de color difuso. En Apariencia, arriba a la derecha, se eligen tema, color del fondo (siete combinaciones o uno propio) e intensidad. Queda guardado en ese navegador.
+- El color elegido se lleva siempre a la misma luminosidad, para que el texto se lea con cualquiera.
+- Solo la barra superior, el menú del teléfono y las ventanas desenfocan lo que tienen detrás. Las tarjetas son translúcidas, sin filtro, para no frenar el desplazamiento.
+- Respeta las preferencias del sistema de menos movimiento, menos transparencia y más contraste.
+- Para una pantalla nueva alcanza con las clases `panel` o `glass`, `tabs` o `subnav`, y un botón con `id` y `aria-expanded` para lo que se abre.
 
 ## Inicio
 
