@@ -17,6 +17,7 @@ export const goalInput = z.object({
 export const positionsInput = z.array(z.object({
   name: label("Posición"),
   amount: z.number("El valor de cada posición tiene que ser un número.").gt(0, "El valor de cada posición tiene que ser mayor que cero.").max(1e12),
+  symbol: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9.-]{0,14}$/, "El símbolo no es válido.").optional(),
 })).max(40, "Hasta 40 posiciones por cuenta.");
 export const roleInput = z.enum(ROLES, "Elegí un destino válido.").nullable();
 export const savingInput = z.object({
@@ -51,7 +52,11 @@ export async function setRole(uid: string, actor: string, id: unknown, role: Rol
 export async function setPositions(uid: string, actor: string, id: unknown, rows: PlanPosition[]) {
   const a = await account(uid, id);
   if (!["ETF renta variable", "Acciones", "Renta fija"].includes(a.asset_class)) throw new AccountError("Solo se detallan cuentas de ETF, acciones o renta fija.");
-  await q("update accounts set positions=$3, positions_at=now() where user_id=$1 and id=$2", [uid, a.id, JSON.stringify(rows)]);
+  // El símbolo se conserva por nombre: el formulario de Plan no lo pide.
+  const old = new Map(((await q("select positions from accounts where id=$1", [a.id]))[0].positions as PlanPosition[]).map((p) => [p.name, p.symbol]));
+  const next = rows.map((p) => ({ ...p, symbol: p.symbol ?? old.get(p.name) }));
+  await q("update accounts set positions=$3, positions_at=now() where user_id=$1 and id=$2", [uid, a.id, JSON.stringify(next)]);
+  if (next.some((p) => p.symbol && old.get(p.name) !== p.symbol)) await q("delete from source_status where user_id=$1 and source='market'", [uid]); // símbolo nuevo: se lee en la próxima actualización
   await logEvent(uid, actor, `Posiciones de ${a.name}`, `${rows.length} cargadas`);
 }
 

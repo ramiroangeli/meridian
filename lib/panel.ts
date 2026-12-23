@@ -23,13 +23,16 @@ export async function panelView(uid: string, accs: any[]) {
   ]);
   const list: PanelAccount[] = accs.map((a) => ({ id: a.id, name: a.name, cur: a.currency, cls: a.asset_class, aud: a.base_amount ?? 0 }));
   const today = new Date().toISOString().slice(0, 10), k = kraken[0];
+  // Lo cargado a mano que se valúa con precios nuevos suma un dato de hoy: así "Qué cambió" ve el efecto del precio.
+  const now = (recs as Rec[]).filter((r) => r.d !== today || !accs.some((a) => a.id === r.id && a.price_kind));
+  for (const a of accs) if (a.price_kind) now.push({ id: a.id, d: today, nat: a.loaded_native, aud: a.base_amount });
   const series: Record<string, { d: string; p: number }[]> = {};
   for (const r of prices) (series[r.asset] ??= []).push({ d: r.d, p: r.p });
   return {
     today,
     total: list.reduce((t, a) => t + a.aud, 0),
     monthly: monthly(list, recs as Rec[], today),
-    change: [changes(list, recs as Rec[], today, 7), changes(list, recs as Rec[], today, 30)],
+    change: [changes(list, now, today, 7), changes(list, now, today, 30)],
     effect: cryptoEffect(list, recs as Rec[]).slice(-90),
     prices: series,
     spend: spend as { d: string; v: number }[],

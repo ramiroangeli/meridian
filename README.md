@@ -89,7 +89,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 ## Cuentas cargadas a mano
 
 - En Cuentas se agregan bancos, brókers y billeteras, con o sin saldo, y se actualiza el saldo de cada una con su fecha. Las de Kraken se cargan solas y no se editan.
-- La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. Cada saldo conserva la conversión del día en que se cargó.
+- La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. El historial conserva la conversión del día en que se cargó cada saldo; el total de hoy usa el último cambio.
 - Los nombres con números largos se rechazan, para no guardar números de cuenta ni de tarjeta. Una cuenta con movimientos importados no se puede borrar.
 - Un auto u otro bien se carga con la clase "Otros bienes" y su valor estimado: suma al patrimonio y no genera avisos por antigüedad.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
@@ -114,7 +114,9 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 
 - Es la primera pantalla: total en AUD, USD y EUR, por tipo de activo y por lugar, valor de cada cuenta mes a mes, gastos, pendientes, cripto y tus ETF. `get_dashboard` da lo mismo por el conector.
 - La moneda se elige arriba a la derecha y queda recordada en ese navegador. Todo se convierte al último cambio leído, también los meses anteriores: así la moneda elegida no cambia la comparación entre meses.
-- Los saldos en USD y EUR se valúan en AUD al último cambio; las cuentas en pesos conservan el valor del día en que se cargaron.
+- Los saldos en otra moneda se valúan en AUD al último cambio, también los pesos (dólar oficial). La cripto cargada a mano, a la última cotización de Kraken.
+- Los ETF y acciones cargados a mano valen el monto y la fecha de la carga. Para que se valúen solos al último cierre hacen falta dos cosas: la clave gratuita de Alpha Vantage en `ALPHAVANTAGE_API_KEY` y el símbolo de cada posición (`record_positions`). El valor cargado se mueve igual que el precio, así que no hace falta saber las unidades: una compra o venta se refleja al cargar un saldo nuevo. Un salto de más del 40% entre dos cierres (una división de acciones, por ejemplo) no se usa.
+- Cada tipo y cada lugar se abre y muestra las cuentas que lo suman, con la fecha de su precio.
 - Mes a mes usa el último saldo de cada cuenta. Si un mes no se cargó, repite el anterior y lo marca. Un mes con menos del 80% del total cargado aparece en gris, como parcial.
 - Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
 - `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.

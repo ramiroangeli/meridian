@@ -86,7 +86,8 @@ if (process.env.E2E_RESET === "1") {
   const SECRET = process.env.KRAKEN_API_SECRET, D = 86400;
   const sign = (path, nonce, body) => createHmac("sha512", Buffer.from(SECRET, "base64")).update(Buffer.concat([Buffer.from(path), createHash("sha256").update(nonce + body).digest()])).digest("base64");
   const PRICES = { ADAUSD: 0.78, DOGEUSD: 0.25, ADAAUD: 1.2, PEPEAUD: 0.00002, ETHAUD: 5000, SOLAUD: 300, XRPAUD: 3.5, USDCAUD: 1.54, XBTAUD: 140000, HYPEUSD: 40, AUDUSD: 0.65, EURUSD: 1.08, USDCUSD: 1, BABYUSD: 0.02 };
-  let bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
+  const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), CLOSES = { "UNO.DEX": { [dayAgo(3)]: 100, [dayAgo(1)]: 110 }, "DOS.DEX": { [dayAgo(3)]: 20, [dayAgo(1)]: 18 } };
+  let closeCalls = 0, bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
   const ORDERS = {}; // órdenes reales simuladas: mercado se completa al instante; stop-loss se ejecuta si el precio lo toca
   const META = { XBTAUD: ["0.00005", 1, "XXBTZAUD", "XXBT"], ETHAUD: ["0.002", 2, "XETHZAUD", "XETH"], SOLAUD: ["0.02", 2, "SOLAUD", "SOL"], XRPAUD: ["2", 5, "XXRPZAUD", "XXRP"], USDCAUD: ["5", 4, "USDCAUD", "USDC"], ADAAUD: ["5", 5, "ADAAUD", "ADA"], PEPEAUD: ["100000", 9, "PEPEAUD", "PEPE"], AUDUSD: ["5", 5, "AUDUSD", "ZAUD", "ZUSD"], ADAUSD: ["5", 6, "ADAUSD", "ADA", "ZUSD"], DOGEUSD: ["50", 7, "XDGUSD", "XXDG", "ZUSD"], USDCUSD: ["5", 4, "USDCUSD", "USDC", "ZUSD"] };
   const VOL = { ADAAUD: 500000, PEPEAUD: 50000000, ADAUSD: 1000000, DOGEUSD: 10000000 }; // PEPE: AUD 1.000 en 24 h, no pasa el filtro
@@ -106,6 +107,7 @@ if (process.env.E2E_RESET === "1") {
     let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => {
       const u = new URL(req.url, "http://x"), send = (o) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(o)); };
       if (u.pathname === "/estadisticascambiarias/v1.0/Cotizaciones/USD") { bcraCalls++; return send({ status: 200, results: [{ fecha: "2026-12-21", detalle: [{ codigoMoneda: "USD", tipoPase: 1, tipoCotizacion: 1500 }] }] }); }
+      if (u.pathname === "/query") { closeCalls++; const c = CLOSES[u.searchParams.get("symbol")]; return send(c && u.searchParams.get("apikey") === "marketkey" ? { "Time Series (Daily)": Object.fromEntries(Object.entries(c).map(([d, p]) => [d, { "4. close": String(p) }])) } : { "Error Message": "Invalid API call" }); }
       if (u.pathname === "/0/public/OHLC") return send({ error: [], result: { XXBTZAUD: candles(), last: 0 } });
       if (u.pathname === "/0/public/AssetPairs") {
         const info = (alt) => { const mt = META[alt]; return { altname: alt, base: mt[3], quote: mt[4] || "ZAUD", status: "online", ordermin: mt[0], costmin: "0.5", lot_decimals: 8, pair_decimals: mt[1] }; };
@@ -262,9 +264,22 @@ if (process.env.E2E_RESET === "1") {
   check("rechaza un archivo ajeno", (await fetch(BASE + "/api/import/moneylover", { method: "POST", body: "a,b\n1,2" })).status === 400);
   check("borra el ahorro cargado", (await pl({ action: "saving", month: ym, amount: null })).ok && !(await P()).saving.some((x) => x.month === ym));
 
+  // ---------- precios nuevos sobre cantidades cargadas a mano (datos inventados) ----------
+  const at3 = dayAgo(3) + "T17:00:00Z";
+  check("carga cripto fuera de Kraken a un precio viejo", (await acc({ ...cba, name: "Bróker X: BTC", currency: "BTC", asset_class: "Bitcoin" }, { native_amount: 0.01, base_amount: 1000, source: src, as_of: at3 })).ok);
+  check("carga ETF con símbolo", (await acc({ ...cba, name: "Bróker X: ETF", zone: "UE", currency: "EUR", asset_class: "ETF renta variable" }, { native_amount: 400, source: src, as_of: at3 })).ok
+    && !(await call("record_positions", { account: "Bróker X: ETF", positions: [{ name: "Uno", amount: 300, symbol: "uno.dex" }, { name: "Dos", amount: 100, symbol: "DOS.DEX" }] })).err);
+  await post("/api/sync", {});
+  const xb = await find("Bróker X: BTC"), xe = await find("Bróker X: ETF"), eurAud = 1.08 / 0.65;
+  check("la cripto usa la última cotización de Kraken", near(xb.aud, 1400) && xb.val.k === "live" && xb.nat === 0.01, JSON.stringify([xb.aud, xb.val]));
+  check("los ETF usan el último cierre", near(xe.nat, 420) && near(xe.aud, 420 * eurAud) && xe.val.k === "close" && xe.val.at === dayAgo(1) && xe.natIn === 400 && near(xe.pos[0].amount, 330) && xe.posIn[0].amount === 300, JSON.stringify([xe.nat, xe.val]));
+  check("no repite la lectura de cierres", closeCalls === 2 && (await post("/api/sync", {})).ok && closeCalls === 2);
+  check("actualizar posiciones conserva el símbolo", (await pl({ action: "positions", id: xe.id, rows: [{ name: "Uno", amount: 300 }, { name: "Dos", amount: 100 }] })).ok && (await find("Bróker X: ETF")).posIn.every((p) => p.symbol));
+  check("rechaza un símbolo inválido", (await pl({ action: "positions", id: xe.id, rows: [{ name: "Uno", amount: 1, symbol: "a b&c" }] })).status === 400);
+  await del("Bróker X: BTC"); await del("Bróker X: ETF");
   await post("/api/sync", {});
   const f2 = await state();
-  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 9 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 9 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 4, `${f2.accounts.length} cuentas`);
   check("un bien no genera avisos por antigüedad", !JSON.stringify(f2.tasks).includes("Bien de prueba"));
   check("el bien se borra como cualquier cuenta", (await del("Bien de prueba")) === 200);
 
