@@ -105,6 +105,8 @@ select{border-radius:var(--r-in);padding:7px 10px}
 option{background:var(--surface);color:var(--ink)}
 .tabs,.subnav{position:relative;isolation:isolate;background:var(--field);border-radius:999px;padding:3px;box-shadow:inset 0 0 0 1px var(--line)}
 .tabs{display:inline-flex}
+.subnav{display:flex;width:fit-content;max-width:100%;margin:0 0 16px;border:0}
+.subnav a{border:0;padding:6px 14px}
 .gctl .tabs{border-radius:20px}
 .tabs button,.subnav a{position:relative;border-radius:999px;padding:4px 11px;transition:color var(--t-hover)}
 .tabs button:hover:not(:disabled),.subnav a:hover{color:var(--ink)}

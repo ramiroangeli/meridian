@@ -49,10 +49,10 @@ lib/mcp-tools.ts   herramientas del conector
 lib/auth.ts        sesión del tablero y token del conector
 app/api/           estado, ingreso, pausa, propuestas, conector MCP
 public/tablero.html  tablero
-public/estilo.css    colores, vidrio, fondo y movimiento de todas las pantallas
-public/estilo.js     ventana de Apariencia y animaciones compartidas
 public/oficina.js    oficina 3D: nueve salas por área, personas animadas según su estado
 lib/org.ts         organigrama: persona, puesto, área y modelo sugerido de cada agente
+public/estilo.css    colores, vidrio, fondo y movimiento de todas las pantallas
+public/estilo.js     ventana de Apariencia y animaciones compartidas
 scripts/e2e.mjs    prueba de punta a punta
 ```
 
