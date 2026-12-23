@@ -101,8 +101,18 @@ summary{cursor:pointer;color:var(--accent);font-weight:500}
 .teams{display:flex;flex-direction:column;gap:16px;min-width:0}
 .team h3{font-family:var(--display);font-size:15px;font-weight:700;margin:0 0 8px;display:flex;align-items:center;gap:2px}
 .team h3 .num{color:var(--muted);font-weight:400;font-size:12px;margin-left:6px}
-.office{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(280px,1fr);gap:16px;align-items:start}
-.office-stage{padding:0;overflow:hidden}
+.office{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.office.open{grid-template-columns:minmax(0,2.4fr) minmax(280px,1fr)}
+.office-stage{position:relative;padding:0;overflow:hidden}
+.of-info{position:absolute;right:10px;top:10px;z-index:1}
+.of-info b{display:inline-block;min-width:18px;margin-left:7px;padding:0 5px;border-radius:9px;background:var(--warn-bg);color:var(--warn);font-weight:600;text-align:center}
+.of-phead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.of-need,.of-who.of-need{display:block;padding:10px 12px;margin-bottom:8px;border-radius:10px;background:var(--warn-bg);color:var(--ink);text-decoration:none;font-size:14px}
+.of-need b{display:block;font-weight:600}.of-need span{font-size:13px;color:var(--muted)}
+.of-need:hover b{text-decoration:underline}
+.of-who{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;padding:8px 6px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.of-who:hover{background:var(--surface-2)}.of-who small{display:block;color:var(--muted);font-size:12.5px}
+#sala-ficha h3{font-size:14px;font-weight:600;margin:14px 0 6px}
 .office-help{padding:9px 14px;margin:0;line-height:1.7}
 .office-help b{font-weight:600;color:var(--ink)}
 .stage{position:relative;height:clamp(460px,70vh,760px);background:linear-gradient(var(--surface-2),var(--bg));touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;outline-offset:-2px}
@@ -197,7 +207,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
   .nav a{white-space:nowrap;padding:6px 9px;font-size:14px}
   .main{padding:14px 16px 40px}
   .top h1{font-size:24px}
-  .agents,.office{grid-template-columns:1fr}
+  .agents,.office,.office.open{grid-template-columns:minmax(0,1fr)}
   .stage{height:440px}
   .office-help{font-size:12px}
   .bar-row{grid-template-columns:96px 1fr 76px}
@@ -672,7 +682,7 @@ V.agentes=function(){
 };
 function ficha(sel){var k=agentState(sel);
   return '<span class="num" style="color:var(--muted);font-size:12px">'+areaDot(sel.area)+esc(areaName(sel.area))+' · Agente '+sel.c+'</span><h2>'+esc(k==="idea"?"Puesto vacante":sel.p)+'</h2>'+
-   '<p class="sub" style="margin:0 0 8px">'+esc(sel.title)+' · '+esc(sel.n)+'</p>'+stPill(k)+
+   '<p class="sub" style="margin:0 0 8px">'+esc(sel.title)+' · '+esc(sel.n)+'</p>'+(k==="idea"?'<p class="sub" style="margin:0">Este puesto todavía no está activo. No tenés que hacer nada.</p>':stPill(k))+
    '<p style="margin:10px 0 0">'+esc(sel.obj)+'</p><p style="margin:10px 0 0"><button type="button" class="btn small" data-chat="'+sel.c+'">Ver conversación</button></p>'+
    '<div class="runs"><div><span>Tarea actual</span>'+esc(sel.task)+'</div><div><span>Última ejecución</span>'+esc(sel.last)+'</div><div><span>Próxima ejecución</span>'+(k==="off"?"En pausa":esc(sel.next))+'</div><div><span>Resultado</span>'+esc(sel.res)+'</div></div>'+
    '<dl><dt>Bandeja</dt><dd>'+(sel.inbox?'<a href="#tareas">'+sel.inbox+(sel.inbox===1?' tarea pendiente':' tareas pendientes')+'</a>':'Sin tareas pendientes')+'</dd><dt>Frecuencia</dt><dd>'+esc(sel.schedule||"A pedido")+'</dd><dt>Modelo sugerido</dt><dd>'+esc(sel.model||"A tu elección")+'</dd><dt>Datos</dt><dd>'+esc(sel.data)+'</dd><dt>Entregables</dt><dd>'+esc(sel.out)+'</dd><dt>Permisos</dt><dd>'+esc(sel.perm)+'</dd><dt>Indicador</dt><dd>'+esc(sel.kpi)+'</dd><dt>Depende de</dt><dd>'+esc(sel.dep)+'</dd><dt>Escala cuando</dt><dd>'+esc(sel.esc)+'</dd><dt>Costo estimado</dt><dd>'+esc(sel.cost)+'</dd></dl>';}
@@ -704,18 +714,48 @@ function officeData(){
     }
   };
 }
+// Panel de la oficina: cerrado al entrar, para ver el 3D completo. Se abre al elegir a alguien o con el botón Detalle.
+function officeState(){return state.office||(state.office={open:false,sel:null});}
+// Solo lo que necesita una acción de la persona. Un puesto sin activar no es un aviso.
+function officeNeeds(){
+  return PROPS.map(function(p){return {t:p.t,d:who(p.ag)+" espera tu decisión",h:"decisiones"};})
+  .concat(AGENTS.filter(function(a){return agentState(a)==="wait";}).map(function(a){return {t:a.p+" espera datos tuyos",d:a.res,c:a.c};}))
+  .concat(TASKS.filter(function(t){return t.st==="blocked"&&t.from==="user";}).map(function(t){return {t:t.t,d:who(t.to)+" no puede seguir. Falta: "+t.res,h:"tareas"};}));
+}
+function officePanel(){
+  var o=officeState(),sel=AGENTS.filter(function(a){return a.c===o.sel;})[0],close='<button type="button" class="btn small" data-of="close">Ocultar panel</button>';
+  if(sel)return '<div class="of-phead"><button type="button" class="btn small" data-of="all">Ver todo el equipo</button>'+close+'</div>'+ficha(sel);
+  var N=officeNeeds(),on=AGENTS.filter(function(a){return a.st!=="idea";}),off=AGENTS.filter(function(a){return a.st==="idea";});
+  var row=function(a){return '<button type="button" class="of-who" data-agent="'+a.c+'"><span>'+esc(a.p)+'<small>'+esc(a.title)+'</small></span>'+(a.st==="idea"?'':stPill(agentState(a)))+'</button>';};
+  return '<div class="of-phead"><h2>En la oficina</h2>'+close+'</div>'+
+  (N.length?'<h3>Necesitan algo de vos</h3>'+N.map(function(n){var tx='<b>'+esc(n.t)+'</b><span>'+esc(n.d)+'</span>';return n.c?'<button type="button" class="of-who of-need" data-agent="'+n.c+'">'+'<span>'+tx+'</span></button>':'<a class="of-need" href="#'+n.h+'">'+tx+'</a>';}).join(""):'<p class="sub">Nadie necesita nada de vos ahora.</p>')+
+  (on.length?'<h3>Agentes activos</h3>'+on.map(row).join(""):'')+
+  (off.length?'<details><summary>'+off.length+(off.length===1?' puesto sin activar':' puestos sin activar')+'</summary><p class="sub" style="margin:8px 0 4px">Son roles preparados para más adelante. No tenés que hacer nada.</p>'+off.map(row).join("")+'</details>':'');
+}
+function drawOffice(resize){
+  var o=officeState(),box=document.querySelector(".office"),p=document.getElementById("sala-ficha"),b=document.getElementById("of-info");if(!box)return;
+  var n=officeNeeds().length,d=p.querySelector("details"),was=d&&d.open;
+  box.classList.toggle("open",o.open);p.hidden=!o.open;p.innerHTML=o.open?officePanel():"";
+  if(was&&p.querySelector("details"))p.querySelector("details").open=true;
+  b.hidden=o.open;b.innerHTML=n?(n===1?'Aviso':'Avisos')+' <b>'+n+'</b>':'Ver detalle';
+  if(resize&&sala)sala.resize();
+}
+function officeClick(k){
+  var o=officeState();o.open=k!=="close";o.sel=null;if(sala)sala.select(null,false);drawOffice(true);
+  var f=document.querySelector(o.open?'#sala-ficha [data-of="close"]':"#of-info");if(f)f.focus({preventScroll:true});
+  if(o.open&&window.innerWidth<=860)document.getElementById("sala-ficha").scrollIntoView({block:"start"});
+}
 V.sala=function(){
-  var sel=AGENTS.filter(function(a){return a.c===state.agent;})[0]||AGENTS[0];
-  return '<div class="office"><div class="panel office-stage"><div class="stage" id="stage" tabindex="0" role="application" aria-label="Oficina 3D navegable"></div>'+
+  return '<div class="office"><div class="panel office-stage"><button type="button" class="of-chip of-info" id="of-info" data-of="open" aria-controls="sala-ficha"></button><div class="stage" id="stage" tabindex="0" role="application" aria-label="Oficina 3D navegable"></div>'+
   '<p class="sub office-help"><b>Girar</b> arrastrando · <b>Acercar</b> con rueda o pellizco · <b>Desplazar</b> con clic derecho, Shift o dos dedos · <b>Caminar</b> con W A S D · <b>Ir a un punto</b> con doble clic</p>'+
   '<p class="office-legend"><span><i style="background:#3b82f6"></i>Trabajando</span><span><i style="background:#f0a020"></i>Espera datos o tu aprobación (levanta la mano)</span><span><i style="background:#2fbf71"></i>Completado</span><span><i style="background:#e5484d"></i>Con error</span><span><i style="background:#8a9a98"></i>Programado o puesto vacante</span><span>Los arcos son tareas entre agentes; el número junto a un nombre es su bandeja</span></p></div>'+
-  '<section class="panel ficha" id="sala-ficha" aria-live="polite">'+ficha(sel)+'</section></div>';
+  '<section class="panel ficha" id="sala-ficha" aria-live="polite" aria-label="Detalle de la oficina" hidden></section></div>';
 };
 V.sala.after=function(){
-  var stage=document.getElementById("stage");
+  var stage=document.getElementById("stage");drawOffice();
   var o=window.THREE&&window.Oficina?Oficina.create(stage,{onSelect:function(c){pickAgent(c);},onAct:function(a){if(a==="decisiones")location.hash="#decisiones";}}):null;
   if(!o){stage.outerHTML='<div class="empty" style="margin:16px">Este dispositivo no puede mostrar la oficina en 3D. La subsección Equipo muestra lo mismo, organizado por área.</div>';return;}
-  sala=o;o.update(officeData());o.select(state.agent,false);
+  sala=o;o.update(officeData());o.select(officeState().sel,false);
 };
 V.chat=function(){return '<div id="chat"></div>';};
 V.chat.after=function(){
@@ -723,7 +763,9 @@ V.chat.after=function(){
 };
 function pickAgent(code){
   state.agent=code;
-  if(current()==="sala"&&sala){sala.select(code,true);var a=AGENTS.filter(function(x){return x.c===code;})[0];document.getElementById("sala-ficha").innerHTML=ficha(a);return;}
+  if(current()==="sala"){
+    var o=officeState();o.open=true;o.sel=code;drawOffice(true);if(sala)sala.select(code,true);
+    if(window.innerWidth<=860)document.getElementById("sala-ficha").scrollIntoView({block:"nearest"});return;}
   render();var f=document.querySelector(".ficha");if(f&&window.innerWidth<=860)f.scrollIntoView({block:"start"});
 }
 function who(code){if(code==="user")return "Vos";if(code==="sistema")return "Vigilancia";var a=AGENTS.filter(function(x){return x.c===code;})[0];return a?(a.p||a.n):code;}
@@ -1004,6 +1046,8 @@ document.getElementById("view").addEventListener("click",function(e){
   if(planClick(e.target))return;
   var cb=e.target.closest("[data-chat]");
   if(cb){Chat.open(cb.dataset.chat);location.hash="#chat";return;}
+  var ob=e.target.closest("[data-of]");
+  if(ob){officeClick(ob.dataset.of);return;}
   var st=e.target.closest("[data-agent]");
   if(st){pickAgent(st.dataset.agent);return;}
   var b=e.target.closest("[data-act]");
@@ -1085,7 +1129,7 @@ document.getElementById("view").addEventListener("submit",function(e){
     state.draft=null;document.activeElement&&document.activeElement.blur&&document.activeElement.blur();load();});})
   .catch(function(){msg.textContent="No se pudo conectar. Revisá tu conexión.";btn.disabled=false;});
 });
-window.addEventListener("hashchange",function(){render();window.scrollTo(0,0);});
+window.addEventListener("hashchange",function(){state.office=null;render();window.scrollTo(0,0);});
 setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(el){el.textContent=clock(el.dataset.tz);});},30000);
 var lastJson="";
 function apply(d,json){
@@ -1095,7 +1139,7 @@ function apply(d,json){
   state.paused=d.paused;if(first){var sb=null;try{sb=localStorage.getItem("mer_base");}catch(e){}state.base=FX[sb]?sb:FX[d.base]?d.base:"AUD";}
   document.getElementById("demoBadge").hidden=!USER.demo;
   if(!first&&current()==="sala"&&sala){
-    sala.update(officeData());var a=AGENTS.filter(function(x){return x.c===state.agent;})[0];if(a)document.getElementById("sala-ficha").innerHTML=ficha(a);
+    sala.update(officeData());drawOffice();
     frame();return;
   }
   // El chat se actualiza solo: volver a dibujarlo cortaría la lectura.
