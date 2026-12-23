@@ -199,6 +199,16 @@ export const SCHEMA: string[] = [
      read_at timestamptz,
      created_at timestamptz not null default now())`,
   `create index if not exists agent_messages_latest on agent_messages (user_id, created_at desc)`,
+  // seen_at: cuándo un agente leyó el mensaje de la persona. Contestar solo da por respondido lo que ya se había leído.
+  `alter table agent_messages add column if not exists seen_at timestamptz`,
+  // Avisos a Claude para que conteste el chat. El índice deja uno solo activo por persona.
+  `create table if not exists chat_wakes (
+     id uuid primary key default gen_random_uuid(),
+     user_id uuid not null references users(id) on delete cascade,
+     status text not null default 'sent' check (status in ('sent','working','done','failed')),
+     note text not null default '', session_url text,
+     created_at timestamptz not null default now(), beat_at timestamptz not null default now(), finished_at timestamptz)`,
+  `create unique index if not exists chat_wakes_one_active on chat_wakes (user_id) where status in ('sent','working')`,
   // Avisos que la persona ya recibió, para no repetirlos.
   `create table if not exists agent_notices (
      user_id uuid not null references users(id) on delete cascade,
@@ -207,4 +217,4 @@ export const SCHEMA: string[] = [
      primary key (user_id, key))`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices"];
+export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes"];

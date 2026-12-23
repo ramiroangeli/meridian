@@ -9,6 +9,7 @@ import { goalInput, positionsInput, roleInput, planView, setGoal, setRole, setPo
 import { panelView } from "./panel";
 import { closeView, pendingNotices, markNotified } from "./review";
 import { addMessage, markAnswered, inboxMessages, unanswered, hasSecret, NO_SECRETS, MAX_BODY, MSG_LIMIT_DAY } from "./chat";
+import { openInbox, closeInbox, beat } from "./wake";
 import { roleOf, ROLE_NAMES } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
@@ -265,6 +266,21 @@ async function taskRow(uid: string, id: string) {
   return r[0];
 }
 
+async function sendMessage(a: { from_agent: string; to: string; body: string; alert_keys?: string[] }) {
+  const u = await currentUser();
+  if (u.paused) return fail(PAUSED);
+  if (hasSecret(a.body)) return fail(NO_SECRETS);
+  const from = await findAgent(u.id, a.from_agent), toUser = a.to.toLowerCase() === "user";
+  const to = toUser ? { code: "user", name: "usuario" } : await findAgent(u.id, a.to);
+  if (!from || !to) return fail("Código de agente inexistente. Usá list_agents.");
+  if (from.code === to.code) return fail("Un agente no se escribe a sí mismo.");
+  const day = await q("select count(*)::int as n from agent_messages where user_id=$1 and source='agente' and created_at > now() - interval '1 day'", [u.id]);
+  if (day[0].n >= MSG_LIMIT_DAY) return fail(`Límite de ${MSG_LIMIT_DAY} mensajes de agentes por día alcanzado. Puede ser un bucle: avisale al usuario.`);
+  const id = await addMessage(u.id, { from: from.code, to: to.code, body: a.body, source: "agente" });
+  if (toUser) { await markAnswered(u.id, from.code); await beat(u.id); await markNotified(u.id, from.code, a.alert_keys ?? []); }
+  return ok({ message_id: id, para: to.name });
+}
+
 export function registerTaskTools(server: any) {
   server.registerTool("get_alerts", {
     title: "Avisos para el usuario",
@@ -343,20 +359,7 @@ export function registerTaskTools(server: any) {
       body: z.string().trim().min(1).max(MAX_BODY),
       alert_keys: z.array(z.string().min(3).max(120)).max(50).optional().describe("Solo en mensajes a 'user': las claves de get_alerts o get_monthly_close que contás en este mensaje, para no repetirlas"),
     }),
-  }, async (a: { from_agent: string; to: string; body: string; alert_keys?: string[] }) => {
-    const u = await currentUser();
-    if (u.paused) return fail(PAUSED);
-    if (hasSecret(a.body)) return fail(NO_SECRETS);
-    const from = await findAgent(u.id, a.from_agent), toUser = a.to.toLowerCase() === "user";
-    const to = toUser ? { code: "user", name: "usuario" } : await findAgent(u.id, a.to);
-    if (!from || !to) return fail("Código de agente inexistente. Usá list_agents.");
-    if (from.code === to.code) return fail("Un agente no se escribe a sí mismo.");
-    const day = await q("select count(*)::int as n from agent_messages where user_id=$1 and source='agente' and created_at > now() - interval '1 day'", [u.id]);
-    if (day[0].n >= MSG_LIMIT_DAY) return fail(`Límite de ${MSG_LIMIT_DAY} mensajes de agentes por día alcanzado. Puede ser un bucle: avisale al usuario.`);
-    const id = await addMessage(u.id, { from: from.code, to: to.code, body: a.body, source: "agente" });
-    if (toUser) { await markAnswered(u.id, from.code); await markNotified(u.id, from.code, a.alert_keys ?? []); }
-    return ok({ message_id: id, para: to.name });
-  });
+  }, sendMessage);
 
   server.registerTool("log_conversation", {
     title: "Registrar una charla con el usuario",
@@ -549,4 +552,38 @@ export function registerTradingTools(server: any) {
     if (last.length) return fail("Ya se calculó hace menos de 10 minutos. Leé el resultado con get_trading_status.");
     try { return ok(await computeOdds(u.id, a)); } catch (e: any) { return fail(e?.message || "No se pudo simular."); }
   });
+}
+
+// ---------- Conector del chat ----------
+/*
+ Contestar el chat lo dispara un mensaje, así que esa tarea tiene un conector propio con lo mínimo: leer, proponer y contestar.
+ Es una lista de lo permitido: una herramienta nueva, como las de operar, queda afuera salvo que se agregue acá.
+ No sumar ninguna que opere, mueva dinero, cambie datos o le deje trabajo a otro agente.
+*/
+export const CHAT_TOOLS = new Set(["get_system_status", "get_overview", "list_accounts", "list_transactions", "list_agents", "list_proposals", "list_events", "list_tasks",
+  "get_dashboard", "get_plan", "get_monthly_close", "get_trading_status", "market_snapshot", "scan_market", "create_proposal"]);
+export const onlyChatTools = (server: any) => ({ registerTool: (name: string, ...rest: unknown[]) => { if (CHAT_TOOLS.has(name)) server.registerTool(name, ...rest); } });
+
+export function registerChatTools(server: any) {
+  server.registerTool("get_chat_inbox", {
+    title: "Mensajes del chat sin responder",
+    description: "Para la tarea que contesta el chat. Trae los mensajes que el usuario dejó en Agentes → Chat, agrupados por agente, con las instrucciones de cada uno, la charla anterior y cómo contestar. Al terminar, llamá a finish_chat.",
+    inputSchema: z.object({}),
+  }, async () => {
+    const u = await currentUser();
+    if (u.paused) { await closeInbox(u.id, false, "Los agentes están en pausa."); return fail(PAUSED); }
+    return ok(await openInbox(u.id));
+  });
+
+  server.registerTool("finish_chat", {
+    title: "Terminar de contestar el chat",
+    description: "Cierra lo que abrió get_chat_inbox. Con 'done', si quedan mensajes sin responder no cierra y te los devuelve. Con 'err', el usuario ve en el chat que no se pudo contestar y el motivo.",
+    inputSchema: z.object({ status: z.enum(["done", "err"]), note: z.string().trim().max(200).default("").describe("Con 'err': qué falló, en una oración para el usuario") }),
+  }, async ({ status, note }: { status: "done" | "err"; note: string }) => ok(await closeInbox((await currentUser()).id, status === "done", note)));
+
+  server.registerTool("send_message", {
+    title: "Contestarle al usuario",
+    description: "Un agente le contesta al usuario en Agentes → Chat. Desde este conector no se le escribe a otros agentes.",
+    inputSchema: z.object({ from_agent: z.string().length(1).describe("Código del agente que contesta"), body: z.string().trim().min(1).max(MAX_BODY) }),
+  }, async (a: { from_agent: string; body: string }) => sendMessage({ ...a, to: "user" }));
 }

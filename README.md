@@ -8,7 +8,7 @@ Finanzas personales entre países, con agentes. Versión 0.2: base de datos, con
 - **Tu Claude** es el motor de los agentes. Se conecta por MCP, lee datos, registra ejecuciones y deja propuestas.
 - **Vos** aprobás, rechazás o posponés desde el tablero. El conector no puede aprobar, pausar ni cambiar permisos.
 
-No hay llamadas a una API de modelo: el costo de IA es la suscripción de Claude de cada usuario.
+No hay llamadas a una API de modelo: el costo de IA es la suscripción de Claude de cada usuario. Las respuestas del chat despiertan una tarea de ese mismo Claude.
 
 ## Probarlo en tu computadora
 
@@ -39,6 +39,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
 | `get_alerts` | Lo único por lo que Alma le escribe al usuario, sin repetir lo ya avisado |
 | `get_monthly_close` | Cierre del mes para Bruno: gastos contra el promedio, lo raro y las diferencias de saldos |
+| `get_chat_inbox`, `finish_chat` | Solo en el conector del chat. Los mensajes del chat sin responder, con lo necesario para contestarlos, y el cierre |
 | `send_message`, `log_conversation` | Mensajes de un agente al usuario o a un colega, y registro de una charla en Claude |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
@@ -82,9 +83,28 @@ Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente
 ## Chat de Agentes
 
 - Agentes → Chat muestra lo que el usuario habla con cada agente, lo que los agentes se dicen entre sí y lo que le reportan a Alma. `lib/chat.ts` lo arma con filas que ya existen (tareas, cierres de turno, propuestas) y con `agent_messages`.
-- El usuario puede escribirle a un agente. No se llama a ningún modelo: el agente lo recibe con `get_agent_brief` y contesta con `send_message` la próxima vez que trabaja desde Claude. Hasta entonces figura sin responder.
+- El usuario puede escribirle a un agente. Con las respuestas automáticas configuradas, la app avisa a su Claude y el agente contesta solo. Sin ellas, lo recibe con `get_agent_brief` y contesta la próxima vez que trabaja desde Claude.
 - Una charla en Claude aparece solo si el agente la registra con `log_conversation`. Lo que se habló antes de que existiera esa herramienta no está.
 - Se rechazan mensajes con números de cuenta, tarjeta o IBAN. Un mensaje no aprueba propuestas ni cambia permisos. Límite: 60 mensajes de agentes por día.
+
+## Respuestas automáticas
+
+Cuando el usuario escribe en el chat, la app dispara una [tarea programada de Claude](https://code.claude.com/docs/en/routines) por su API. Usa el plan de Claude del usuario, no la API paga.
+
+- **Recorrido:** la app espera 20 segundos para juntar mensajes seguidos y manda un aviso sin el texto. Claude lee los mensajes con `get_chat_inbox`, contesta con `send_message` y cierra con `finish_chat`, que le devuelve lo que haya entrado mientras tanto.
+- **Consumo:** un solo aviso activo a la vez, hasta 30 por día (`WAKE_LIMIT_DAY`, en `lib/wake.ts`), sin reintentos automáticos.
+- **Quién puede disparar:** solo el tablero, con sesión iniciada. El conector no puede.
+- **Conector propio:** la tarea usa una dirección aparte, con clave derivada de `MCP_TOKEN`, que solo expone `CHAT_TOOLS` (en `lib/mcp-tools.ts`): leer, proponer y contestar. Una herramienta nueva, como las de operar, no aparece ahí aunque haya un mandato activo. `get_chat_inbox` y `finish_chat` existen solo en ese conector, así que una tarea armada con el completo no puede contestar.
+- **Puestos sin activar:** contestan consultas con sus instrucciones, sin quedar activados.
+- **Estados en el chat:** enviado, avisado, trabajando, respondido o fallido con el motivo y "Reintentar". Un aviso sin novedades por 10 minutos, o 15 si ya había empezado, figura como fallido. "Copiar pedido" sigue disponible.
+
+Configuración:
+
+1. En Agentes → Chat, con un agente elegido, abrir "Configurar las respuestas automáticas" y copiar la dirección del conector. Agregarla en Claude como conector personalizado, con el nombre "Meridian chat".
+2. En [claude.ai/code/routines](https://claude.ai/code/routines), crear una tarea con las instrucciones que se copian del mismo lugar, disparador **API**, este repositorio y **solo** el conector "Meridian chat". Quitar los demás: vienen incluidos.
+3. En Vercel, cargar `CLAUDE_ROUTINE_URL` (la dirección que termina en `/fire`) y `CLAUDE_ROUTINE_TOKEN` (la clave, que se muestra una sola vez), y volver a desplegar.
+
+Las tareas con disparador API están en versión preliminar y pueden cambiar. Prueba con un Claude simulado: `WAKE_PORT` en `scripts/e2e.mjs`.
 
 ## Cierre mensual y avisos
 

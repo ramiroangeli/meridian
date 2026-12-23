@@ -1,20 +1,26 @@
+import { after } from "next/server";
 import { addMessage, chatView, hasSecret, MAX_BODY, NO_SECRETS } from "@/lib/chat";
 import { q, currentUser, dbHint } from "@/lib/db";
+import { lastWake, wakeSoon } from "@/lib/wake";
 import { webAuthed, denied } from "@/lib/auth";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Después de responder, la función sigue viva unos segundos para juntar mensajes y avisar a Claude.
+export const maxDuration = 60;
 
 export async function GET(req: Request) {
   if (!webAuthed(req)) return denied();
   try {
-    return Response.json(await chatView((await currentUser()).id), { headers: { "cache-control": "no-store" } });
+    const u = await currentUser();
+    return Response.json(await chatView(u.id, await lastWake(u.id), u.paused), { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error(e);
     return Response.json({ error: "No se pudieron leer las conversaciones.", ...dbHint(e) }, { status: 503, headers: { "cache-control": "no-store" } });
   }
 }
 
-// El usuario le escribe a un agente. Queda guardado hasta que ese agente trabaje: acá no se llama a ningún modelo.
+// El usuario le escribe a un agente. Queda guardado y se avisa a su Claude, que contesta por el conector.
+// Solo se avisa desde acá y con sesión iniciada: el conector no puede.
 export async function POST(req: Request) {
   if (!webAuthed(req)) return denied();
   const b = await req.json().catch(() => ({}));
@@ -24,5 +30,7 @@ export async function POST(req: Request) {
   if (hasSecret(body)) return Response.json({ error: NO_SECRETS }, { status: 400 });
   const u = await currentUser();
   if (!(await q("select 1 from agents where user_id=$1 and code=$2", [u.id, to])).length) return Response.json({ error: "Elegí un agente válido." }, { status: 400 });
-  return Response.json({ ok: true, id: await addMessage(u.id, { from: "user", to, body, source: "app" }) });
+  const id = await addMessage(u.id, { from: "user", to, body, source: "app" });
+  if (!u.paused) after(() => wakeSoon(u.id, id).catch((e) => console.error("Aviso a Claude", e?.message)));
+  return Response.json({ ok: true, id });
 }

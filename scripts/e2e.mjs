@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 32, tools.join(", "));
+check("lista de herramientas", tools.length === 32 && !tools.includes("get_chat_inbox"), tools.join(", "));
 check("no expone herramientas para operar", !tools.some((t) => /trade|position$|stop|order|refresh_trading|trading_keys/.test(t)) && (await client.callTool({ name: "place_trade", arguments: {} }).then((r) => !!r.isError, () => true)));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
@@ -95,6 +95,81 @@ const ia = ch.findIndex((m) => m.text === "Pregunta " + hi), ib = ch.findIndex((
 check("la charla conserva orden y origen, y no da por respondido lo escrito en la app", ia >= 0 && ia < ib && ch[ia].from === "user" && ch[ia].src === "claude" && ch.find((m) => m.text === "Pendiente " + hi).pending);
 check("el chat junta tareas con su respuesta, cierres para Alma y propuestas", ch.some((m) => m.k === "task" && m.title === ttitle) && ch.some((m) => m.k === "reply" && m.title === ttitle && m.from === "I" && m.to === "B") && ch.some((m) => m.k === "run" && m.from === "C" && m.to === "A") && ch.some((m) => m.k === "prop" && m.title === title && m.st === "rejected"));
 check("Alma recibe los cierres del equipo", (await call("get_agent_brief", { agent_code: "A" })).data.informes_del_equipo.some((r) => r.agente === "C"));
+
+// ---------- conector del chat ----------
+const setup = await (await fetch(BASE + "/api/chat/setup")).json();
+const chatClient = new Client({ name: "e2e-chat", version: "1.0.0" });
+await chatClient.connect(new StreamableHTTPClientTransport(new URL(BASE + setup.path)));
+const ccall = async (name, args = {}) => { const r = await chatClient.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
+const ctools = (await chatClient.listTools()).tools.map((t) => t.name).sort();
+check("el conector del chat solo tiene lo permitido", ctools.join() === ["create_proposal", "finish_chat", "get_chat_inbox", "get_dashboard", "get_monthly_close", "get_overview", "get_plan", "get_system_status", "get_trading_status", "list_accounts", "list_agents", "list_events", "list_proposals", "list_tasks", "list_transactions", "market_snapshot", "scan_market", "send_message"].join(), `${ctools.length}`);
+const no = async (name, args) => chatClient.callTool({ name, arguments: args }).then((r) => !!r.isError, () => true);
+check("desde el chat no se cargan saldos ni se dejan tareas", (await no("record_balance", { account: "Banco AU principal", native_amount: 1 })) && (await no("assign_task", { from_agent: "A", to_agent: "M", title: "No debería", detail: "no debería pasar" })));
+check("su clave no es la del conector completo", !setup.path.includes(TOKEN));
+
+// ---------- aviso a Claude ----------
+// Servidor con CLAUDE_ROUTINE_URL=http://127.0.0.1:$WAKE_PORT/fire CLAUDE_ROUTINE_TOKEN=clave-de-prueba CHAT_WAKE_WAIT_MS=1500
+if (process.env.WAKE_PORT) {
+  const fires = []; let answer = 200;
+  const claude = http.createServer((req, res) => {
+    let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => {
+      fires.push({ auth: req.headers.authorization, version: req.headers["anthropic-version"], body });
+      res.statusCode = answer; res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(answer === 200 ? { type: "routine_fire", claude_code_session_url: "https://claude.ai/code/session_prueba" } : { type: "error" }));
+    });
+  });
+  await new Promise((r) => claude.listen(+process.env.WAKE_PORT, "127.0.0.1", r));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), full = async () => (await fetch(BASE + "/api/chat")).json();
+  const say = (to, body) => post("/api/chat", { to, body }), st = async (t) => (await full()).items.find((m) => m.text === t);
+  const reply = (c) => ccall("send_message", { from_agent: c, body: "Contesto el aviso" });
+  // Lo que otras pruebas dejaron sin responder se contesta primero.
+  for (const a of (await ccall("get_chat_inbox")).data.agentes) await reply(a.codigo);
+  await ccall("finish_chat", { status: "done" });
+  fires.length = 0;
+
+  await say("A", "uno " + hi); await wait(300); await say("A", "dos " + hi);
+  check("recién escrito, espera", (await st("dos " + hi)).wait === "queued" && fires.length === 0);
+  await wait(3500);
+  check("dos mensajes seguidos, un solo aviso", fires.length === 1, `${fires.length}`);
+  check("el aviso lleva la clave y no el mensaje", fires[0].auth === "Bearer clave-de-prueba" && fires[0].version === "2023-06-01" && !fires[0].body.includes("uno"));
+  const v = await full();
+  check("figura avisado, con el enlace y sin la clave", (await st("dos " + hi)).wait === "sent" && v.wake.url === "https://claude.ai/code/session_prueba" && !JSON.stringify(v).includes("clave-de-prueba"));
+  const box = (await ccall("get_chat_inbox")).data.agentes;
+  check("Claude recibe los mensajes con las instrucciones del agente", box.length === 1 && box[0].codigo === "A" && box[0].instrucciones.length > 50 && box[0].mensajes_sin_responder.map((m) => m.mensaje).join() === `uno ${hi},dos ${hi}`);
+  check("figura trabajando", (await st("dos " + hi)).wait === "working");
+  await say("A", "tres " + hi);
+  await reply("A");
+  check("lo que entró mientras escribía sigue sin responder", (await st("dos " + hi)).answered && (await st("tres " + hi)).pending);
+  await wait(2500);
+  check("con Claude trabajando no se avisa de nuevo", fires.length === 1);
+  const again = (await ccall("finish_chat", { status: "done" })).data;
+  check("no cierra si quedó algo y lo devuelve", again.cerrado === false && again.agentes[0].mensajes_sin_responder[0].mensaje === "tres " + hi);
+  await reply("A");
+  check("cierra cuando está todo respondido", (await ccall("finish_chat", { status: "done" })).data.cerrado && (await st("tres " + hi)).answered);
+
+  const vacBefore = (await call("list_agents")).data.find((a) => a.codigo === "H").implementado;
+  await say("H", "vacante " + hi); await wait(3000);
+  const h = (await ccall("get_chat_inbox")).data.agentes[0];
+  await reply("H"); await ccall("finish_chat", { status: "done" });
+  check("un puesto sin activar contesta y sigue sin activar", h.codigo === "H" && h.activo === vacBefore && (await call("list_agents")).data.find((a) => a.codigo === "H").implementado === vacBefore && (await st("vacante " + hi)).answered);
+
+  answer = 429; await say("B", "falla " + hi); await wait(3000);
+  const f = await full();
+  check("si Claude rechaza el aviso, se ve el motivo", f.items.find((m) => m.text === "falla " + hi).wait === "failed" && /límite/.test(f.wake.note));
+  const n = fires.length; await wait(1500);
+  check("no reintenta solo", fires.length === n);
+  answer = 200;
+  check("reintentar vuelve a avisar", (await post("/api/chat/wake", {})).ok && (await st("falla " + hi)).wait === "sent" && fires.length === n + 1);
+  await ccall("get_chat_inbox"); await ccall("finish_chat", { status: "err", note: "No pude leer los saldos." });
+  check("si Claude no puede, lo dice", (await st("falla " + hi)).wait === "failed" && (await full()).wake.note === "No pude leer los saldos.");
+  await post("/api/pause", { paused: true });
+  const k = fires.length; await say("B", "pausa " + hi); await wait(2500);
+  check("en pausa no avisa", fires.length === k && (await st("pausa " + hi)).wait === "paused" && (await post("/api/chat/wake", {})).status === 409);
+  await post("/api/pause", { paused: false });
+  await call("get_agent_brief", { agent_code: "B" }); await reply("B");
+  check("sin nada pendiente no avisa", (await post("/api/chat/wake", {})).status === 409 && fires.length === k);
+  claude.close();
+}
 
 await post("/api/pause", { paused: true });
 check("en pausa, los agentes no escriben", (await call("send_message", { from_agent: "B", to: "user", body: "no debería" })).err && (await call("log_conversation", { agent_code: "B", messages: [{ who: "user", text: "no debería" }] })).err);
@@ -362,6 +437,6 @@ if (process.env.E2E_RESET === "1") {
   mock.close();
 }
 
-await client.close();
+await client.close(); await chatClient.close();
 console.log(fails ? `\n${fails} fallas` : "\nTodo en orden");
 process.exit(fails ? 1 : 0);

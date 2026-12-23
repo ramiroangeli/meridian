@@ -6,7 +6,7 @@
 window.Chat = (function () {
   "use strict";
   var BOSS = "A";
-  var root = null, x = null, data = null, error = "", chan = "alma", drafts = {}, open = {}, others = false, note = "", sending = false;
+  var root = null, x = null, data = null, error = "", chan = "alma", drafts = {}, open = {}, others = false, note = "", sending = false, waking = false, alt = false, conf = false, setup = null, cfg = "";
 
   /* ---------- cálculo ---------- */
   function isAgent(c) { return c !== "user" && c !== "sistema"; }
@@ -28,6 +28,12 @@ window.Chat = (function () {
       else out.push({ m: m, prev: [] });
     });
     return out;
+  }
+  // El mensaje tuyo que lleva el estado: el último sin responder o, si no queda ninguno, el último que escribiste.
+  function lastMine(list) {
+    var L = list.filter(function (m) { return m.pending; });
+    if (!L.length) L = list.filter(function (m) { return m.answered; });
+    return L.length ? L[L.length - 1].id : null;
   }
   function dayKey(iso) { var d = new Date(iso); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
 
@@ -57,11 +63,26 @@ window.Chat = (function () {
     return (m.title ? '<p class="ch-t">' + (m.k === "reply" ? "Sobre “" + x.esc(m.title) + "”" : x.esc(m.title)) + "</p>" : "") + (m.text ? '<p class="ch-b">' + x.esc(m.text) + "</p>" : "") +
       (KIND[m.k] || s ? '<p class="ch-m">' + (KIND[m.k] ? "<span>" + KIND[m.k] + "</span>" : "") + (s ? x.pill(s[0], s[1]) : "") + (m.k === "prop" && m.st === "pending" ? '<a href="#decisiones">Decidir</a>' : "") + "</p>" : "");
   }
+  // Bajo tu último mensaje: si Claude ya fue avisado, si está contestando, si falló o si ya respondió.
+  function wait(m) {
+    if (m.id !== lastMine(pick(data.items, chan))) return "";
+    if (m.answered) return '<p class="ch-s ok">Respondido</p>';
+    var w = data.wake || {}, n = x.esc(first(m.to)), retry = '<button type="button" class="btn small" data-wake' + (waking ? " disabled" : "") + ">", see = w.url ? '<a href="' + x.esc(w.url) + '" target="_blank" rel="noopener">Ver en Claude</a>' : "";
+    var t = {
+      queued: ["Enviado. En unos segundos se le avisa a Claude."],
+      sent: ["Claude ya recibió el aviso y está arrancando.", see],
+      working: ['<i class="ch-dots" aria-hidden="true"><i></i><i></i><i></i></i>' + n + " está leyendo y preparando la respuesta.", see],
+      failed: ["<b>No contestó.</b> " + x.esc(w.note || ""), retry + "Reintentar</button>" + see],
+      idle: ["Guardado, pero Claude no fue avisado.", retry + "Pedir respuesta</button>"],
+      paused: ["Guardado. Los agentes están en pausa."]
+    }[m.wait] || ["Guardado. " + n + " todavía no respondió."];
+    return '<p class="ch-s ' + (m.wait || "off") + '">' + "<span>" + t[0] + "</span>" + (t[1] || "") + "</p>";
+  }
   function bubble(e) {
     var m = e.m, mine = m.from === "user", dm = chan !== "alma" && chan !== "equipo";
     var head = "<b>" + x.esc(x.who(m.from)) + "</b>" + (dm ? "" : ' <span aria-hidden="true">→</span><span class="ch-sr"> a </span> ' + x.esc(x.who(m.to)));
     return '<li class="ch-i' + (mine ? " me" : "") + '">' + (mine ? "" : face(m.from)) + '<div class="ch-w"><p class="ch-h">' + head + " <time datetime=\"" + m.at + '">' + hour(m.at) + "</time>" + (m.src === "claude" ? "<span>charla en Claude</span>" : "") + '</p><div class="ch-c">' + body(m) + "</div>" +
-      (m.pending ? '<p class="ch-s">Guardado. ' + x.esc(first(m.to)) + " todavía no respondió.</p>" : "") +
+      (m.pending || m.answered ? wait(m) : "") +
       (e.prev.length ? '<button type="button" class="ch-more" data-prev="' + m.id + '" aria-expanded="' + !!open[m.id] + '">' + (open[m.id] ? "Ocultar anteriores" : e.prev.length + (e.prev.length === 1 ? " cierre anterior" : " cierres anteriores")) + "</button>" +
         (open[m.id] ? '<ul class="ch-prev">' + e.prev.slice().reverse().map(function (p) { return "<li><time>" + day(p.at) + ", " + hour(p.at) + "</time>" + x.esc(p.text) + "</li>"; }).join("") + "</ul>" : "") : "") + "</div></li>";
   }
@@ -97,10 +118,25 @@ window.Chat = (function () {
   }
   function composer() {
     if (chan === "alma" || chan === "equipo") return '<p class="ch-foot">Esta conversación es solo de lectura. Para intervenir, escribile a un agente.</p>';
-    var n = first(chan);
+    var n = first(chan), auto = data && data.wake && data.wake.cfg === "on", bad = data && data.wake && data.wake.cfg === "bad", vac = (agent(chan) || {}).st === "idea";
+    var ask1 = '<p class="ch-ask"><q>' + x.esc(ask(chan)) + '</q> <button type="button" class="btn small" data-copy>Copiar pedido</button></p>';
     return '<form id="chatForm"><label class="ch-sr" for="ch-text">Mensaje para ' + x.esc(n) + '</label><textarea id="ch-text" rows="2" maxlength="2000" placeholder="Escribile a ' + x.esc(n) + '">' + x.esc(drafts[chan] || "") + '</textarea><button class="btn primary" type="submit"' + (sending ? " disabled" : "") + ">Enviar</button></form>" +
-      '<div class="ch-foot"><p><b>' + x.esc(n) + " no contesta al instante.</b> Lee tus mensajes cuando trabaja desde tu Claude" + (x.paused ? ", y ahora los agentes están en pausa" : "") + '. Para que responda ahora, pegá este pedido en Claude:</p><p class="ch-ask"><q>' + x.esc(ask(chan)) + '</q> <button type="button" class="btn small" data-copy>Copiar pedido</button></p><p id="ch-msg" role="status">' + x.esc(note) + "</p></div>";
+      '<div class="ch-foot">' + (auto
+        ? "<p><b>" + (x.paused ? x.esc(n) + " no contesta ahora: los agentes están en pausa.</b>" : "La respuesta llega acá, en unos minutos.</b> Cada respuesta usa tu plan de Claude.") + (vac ? " Este puesto está sin activar: responde consultas, pero no trabaja por su cuenta." : "") + '</p><details class="ch-alt"' + (alt ? " open" : "") + "><summary>Pedirlo a mano desde Claude</summary>" + ask1 + "</details>"
+        : "<p><b>" + (bad ? "Las respuestas automáticas están mal configuradas.</b> Revisá CLAUDE_ROUTINE_URL y CLAUDE_ROUTINE_TOKEN en Vercel" : x.esc(n) + " no contesta al instante.</b> Lee tus mensajes cuando trabaja desde tu Claude" + (x.paused ? ", y ahora los agentes están en pausa" : "")) + ". Para que responda ahora, pegá este pedido en Claude:</p>" + ask1) +
+      (auto ? "" : config()) + '<p id="ch-msg" role="status">' + x.esc(note) + "</p></div>";
   }
+
+  // Lo que hay que copiar para crear la tarea en Claude. Se pide recién al abrirlo.
+  function config() {
+    var off = setup ? "" : " disabled";
+    return '<details class="ch-alt ch-conf"' + (conf ? " open" : "") + '><summary>Configurar las respuestas automáticas</summary><p class="ch-ask"><button type="button" class="btn small" data-cfg="path"' + off + '>Copiar dirección del conector</button> <button type="button" class="btn small" data-cfg="prompt"' + off + ">Copiar instrucciones de la tarea</button></p><p>La dirección lleva una clave: pegala solo en Claude. Ese conector lee, propone y contesta; no puede operar.</p></details>";
+  }
+  function loadSetup() {
+    if (setup) return;
+    fetch("/api/chat/setup", { credentials: "same-origin" }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); setup = j; [].forEach.call(root.querySelectorAll("[data-cfg]"), function (b) { b.disabled = false; }); }); }).catch(function (e) { say(e.message || "No se pudo leer la configuración."); });
+  }
+  function copy(text) { return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(); }
 
   /* ---------- actualización: el cuadro de texto no se toca mientras se escribe ---------- */
   function el(id) { return root.querySelector("#" + id); }
@@ -121,7 +157,9 @@ window.Chat = (function () {
   var lastText = "";
   function fetchAll(toEnd) {
     return fetch("/api/chat", { credentials: "same-origin" }).then(function (r) { if (r.status === 401) { location.href = "/login"; return null; } if (!r.ok) throw new Error(); return r.text(); }).then(function (t) {
-      if (t === null || (t === lastText && !error)) return; lastText = t; data = JSON.parse(t); error = ""; draw(false, toEnd);
+      if (t === null || (t === lastText && !error)) return; lastText = t; data = JSON.parse(t); error = "";
+      var c = (data.wake || {}).cfg || "", typing = document.activeElement && document.activeElement.id === "ch-text";
+      if (c !== cfg && !typing) { cfg = c; draw(true); } else draw(false, toEnd);
     }).catch(function () { var e = "No se pudieron leer las conversaciones. Se vuelve a probar en unos segundos."; if (error !== e) { error = e; draw(); } });
   }
   function click(e) {
@@ -129,7 +167,20 @@ window.Chat = (function () {
     if (c) go(c.dataset.chan);
     else if (p) { open[p.dataset.prev] = !open[p.dataset.prev]; draw(); var b = root.querySelector('[data-prev="' + p.dataset.prev + '"]'); if (b) b.focus({ preventScroll: true }); }
     else if (e.target.closest("[data-others]")) { others = !others; draw(); root.querySelector("[data-others]").focus({ preventScroll: true }); }
-    else if (e.target.closest("[data-copy]")) (navigator.clipboard ? navigator.clipboard.writeText(ask(chan)) : Promise.reject()).then(function () { say("Copiado. Pegalo en tu Claude."); }, function () { say("No se pudo copiar. Seleccioná el texto del pedido."); });
+    else if (e.target.closest("[data-wake]")) rewake();
+    else if (e.target.closest(".ch-conf summary")) { conf = !conf; if (conf) loadSetup(); setTimeout(bottom, 0); }
+    else if (e.target.closest(".ch-alt summary")) { alt = !alt; setTimeout(bottom, 0); }
+    else if (e.target.closest("[data-cfg]")) { var k = e.target.closest("[data-cfg]").dataset.cfg; copy(k === "path" ? location.origin + setup.path : setup.prompt).then(function () { say(k === "path" ? "Dirección copiada. Pegala solo en Claude." : "Instrucciones copiadas."); }, function () { say("No se pudo copiar. Probá desde otro navegador."); }); }
+    else if (e.target.closest("[data-copy]")) copy(ask(chan)).then(function () { say("Copiado. Pegalo en tu Claude."); }, function () { say("No se pudo copiar. Seleccioná el texto del pedido."); });
+  }
+  function rewake() {
+    if (waking) return;
+    waking = true; draw(); say("Avisando a Claude…");
+    var end = function (msg) { waking = false; say(msg); lastText = ""; return fetchAll(); };
+    fetch("/api/chat/wake", { method: "POST", credentials: "same-origin" }).then(function (r) {
+      if (r.status === 401) { location.href = "/login"; return; }
+      return r.json().then(function (j) { return end(r.ok ? "" : j.error || "No se pudo avisar a Claude."); });
+    }).catch(function () { return end("No se pudo conectar. Probá de nuevo."); });
   }
   function submit(e) {
     e.preventDefault(); e.stopPropagation(); if (sending) return;
@@ -154,7 +205,10 @@ window.Chat = (function () {
     root.addEventListener("keydown", function (e) { if (e.target.id === "ch-text" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.target.form.requestSubmit(); } });
     draw(true); fetchAll(true);
   }
-  setInterval(function () { if (root && root.isConnected && !document.hidden) fetchAll(); }, 15000);
+  // Mientras se espera una respuesta se mira más seguido.
+  var ticks = 0;
+  function busy() { return !!data && data.items.some(function (m) { return m.wait === "queued" || m.wait === "sent" || m.wait === "working"; }); }
+  setInterval(function () { ticks++; if (root && root.isConnected && !document.hidden && (ticks % 4 === 0 || busy())) fetchAll(); }, 4000);
   // Datos nuevos del tablero: actualiza estados y la pausa sin tocar lo que se está escribiendo.
   function refresh(ctx) {
     if (!root || !root.isConnected) return false;
@@ -163,5 +217,5 @@ window.Chat = (function () {
     if (p && !typing) draw(true); else draw();
     return true;
   }
-  return { mount: mount, refresh: refresh, open: function (c) { chan = c; note = ""; }, calc: { pick: pick, fold: fold } };
+  return { mount: mount, refresh: refresh, open: function (c) { chan = c; note = ""; }, calc: { pick: pick, fold: fold, lastMine: lastMine } };
 })();

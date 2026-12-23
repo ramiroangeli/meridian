@@ -372,10 +372,13 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 .ch-main .ch-h{font-size:12.5px;color:var(--muted);margin-bottom:4px;display:flex;flex-wrap:wrap;gap:0 6px}.ch-h b{color:var(--ink);font-weight:600}
 .me .ch-h{justify-content:flex-end}
 .ch-c{background:var(--surface-2);border-radius:4px 12px 12px 12px;padding:9px 13px;overflow-wrap:anywhere}
-.me .ch-c{background:var(--accent-soft);border-radius:12px 4px 12px 12px}
+.me .ch-c{width:fit-content;margin-left:auto;background:var(--accent-soft);border-radius:12px 4px 12px 12px}
 .ch-t{font-weight:600}.ch-b{white-space:pre-line}.ch-t+.ch-b{margin-top:3px}
 .ch-main .ch-m{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:7px;font-size:12.5px;color:var(--muted)}.ch-m a{color:var(--accent)}
-.ch-main .ch-s{font-size:12.5px;color:var(--warn);margin-top:4px;text-align:right}
+.ch-main .ch-s{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 10px;font-size:12.5px;color:var(--warn);margin-top:5px;text-align:right}
+.ch-main .ch-s.ok,.ch-main .ch-s.queued,.ch-main .ch-s.sent,.ch-main .ch-s.working{color:var(--muted)}.ch-main .ch-s.failed{color:var(--crit)}.ch-s a{color:var(--accent)}
+.ch-dots{display:inline-flex;gap:3px;margin-right:7px}.ch-dots i{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.ch-alt{margin-top:4px}.ch-alt summary{cursor:pointer;width:max-content;max-width:100%;color:var(--accent)}
 .ch-more{border:0;background:none;color:var(--accent);font-size:13px;padding:6px 8px;cursor:pointer}.ch-w .ch-more{padding:5px 0 0}
 .ch-prev{list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-left:2px solid var(--line);font-size:13px}.ch-prev li+li{margin-top:8px}.ch-prev time{display:block;color:var(--muted);font-size:12px}
 .ch-none{color:var(--muted);text-align:center;max-width:52ch;margin:36px auto}
@@ -392,7 +395,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
   .ch-list h3,.ch-list small{display:none}.ch-list button[data-chan]{width:auto;flex:none;padding:6px 10px 6px 6px}.ch-list b,.ch-list .ch-more{white-space:nowrap}
   .ch-face{width:28px;height:28px}.ch-main header{padding:10px 14px}.ch-log{padding:12px 14px}.ch-main footer{padding:10px 14px}
 }
-@media (prefers-reduced-motion:no-preference){.bar-fill{transition:width .35s ease}.ent-body{transition:grid-template-rows .24s cubic-bezier(.2,.7,.2,1),visibility .24s}.ent-chev{transition:transform .24s cubic-bezier(.2,.7,.2,1)}}
+@media (prefers-reduced-motion:no-preference){@keyframes ch-dot{0%,60%,100%{opacity:.3}30%{opacity:1}}.ch-dots i{animation:ch-dot 1.2s infinite}.ch-dots i:nth-child(2){animation-delay:.15s}.ch-dots i:nth-child(3){animation-delay:.3s}.bar-fill{transition:width .35s ease}.ent-body{transition:grid-template-rows .24s cubic-bezier(.2,.7,.2,1),visibility .24s}.ent-chev{transition:transform .24s cubic-bezier(.2,.7,.2,1)}}
 </style>
 <link rel="stylesheet" href="/estilo.css">
 <script src="/estilo.js"></script>

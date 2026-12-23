@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 const onVercel = !!process.env.VERCEL;
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
@@ -23,9 +23,18 @@ export function passwordOk(pw: string): boolean {
 }
 
 // Conector MCP: token largo en la URL, porque los conectores personalizados no envían cabeceras propias.
-export function mcpTokenOk(token: string): boolean {
-  const real = process.env.MCP_TOKEN || (onVercel ? "" : "dev-token");
-  return real.length >= 9 && same(token, real);
+const mcpToken = () => { const t = process.env.MCP_TOKEN || (onVercel ? "" : "dev-token"); return t.length >= 9 ? t : null; };
+
+// Clave del conector del chat. Sale de MCP_TOKEN, pero no permite reconstruirlo: quien la tenga solo llega a CHAT_TOOLS.
+export function chatToken(): string | null {
+  const real = mcpToken();
+  return real && createHmac("sha256", real).update("conector-del-chat").digest("hex");
+}
+
+export function mcpScope(token: string): "full" | "chat" | null {
+  const real = mcpToken(), chat = chatToken();
+  if (!real || !chat) return null;
+  return same(token, real) ? "full" : same(token, chat) ? "chat" : null;
 }
 
 export const denied = () => Response.json({ error: "No autorizado" }, { status: 401 });
