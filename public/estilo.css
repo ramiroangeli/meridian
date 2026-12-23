@@ -128,7 +128,7 @@ option{background:var(--surface);color:var(--ink)}
 .of-tag,.of-chip{background:color-mix(in srgb,var(--surface) 88%,transparent)}
 
 /* ---------- ventana de Apariencia ---------- */
-.look{position:fixed;inset:auto;margin:0;width:min(330px,calc(100vw - 24px));padding:16px;border:0;border-radius:24px;color:var(--ink);background:color-mix(in srgb,var(--surface) 78%,transparent);box-shadow:var(--lift-float);
+.look{position:fixed;inset:auto;margin:0;width:min(330px,calc(100vw - 24px));padding:16px;border:0;border-radius:24px;color:var(--ink);background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:var(--lift-float);
   -webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);transform-origin:80% 0}
 .look h2{font-family:var(--display);font-size:18px;margin:0 0 12px}
 .look h3{font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 7px}
