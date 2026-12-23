@@ -169,6 +169,7 @@ if (process.env.WAKE_PORT) {
   check("en pausa no avisa", fires.length === k && (await st("pausa " + hi)).wait === "paused" && (await post("/api/chat/wake", {})).status === 409);
   await post("/api/pause", { paused: false });
   await call("get_agent_brief", { agent_code: "B" }); await reply("B");
+  await fetch(BASE + "/api/chat"); await wait(300);
   check("sin nada pendiente no avisa", (await post("/api/chat/wake", {})).status === 409 && fires.length === k);
   claude.close();
 }
