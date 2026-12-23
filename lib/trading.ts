@@ -2,7 +2,7 @@ import { q, logEvent } from "./db";
 import { ohlcDaily } from "./kraken";
 import { step, newBook, equityAt, odds, run, zeroEdge, DEFAULTS, WARMUP, type Book, type Candle, type Mandate, type Params } from "./strategy";
 
-// Mandato de trading. Por ahora solo en modo simulado: usa precios reales de Kraken, pero no envía órdenes.
+// Mandato de trading, solo en modo simulado: usa precios reales de Kraken, pero no envía órdenes.
 const num = (x: any) => Number(x);
 
 // Teo aparece en la oficina según lo que hace el motor: cada paso diario queda como una ejecución suya.
@@ -45,12 +45,7 @@ export async function createMandate(uid: string, m: Mandate) {
 export async function setMandate(uid: string, action: "pause" | "resume" | "end") {
   const m = await currentMandate(uid);
   if (!m || !["active", "paused"].includes(m.status)) throw new Error("No hay un mandato en curso.");
-  if (m.mode === "live") {
-    if (action === "end") { const { endLive } = await import("./live"); return endLive(uid); }
-    await q("update trading_mandates set status=$2 where id=$1", [m.id, action === "pause" ? "paused" : "active"]);
-    await logEvent(uid, "Vos", action === "pause" ? "Pausaste el mandato real" : "Reanudaste el mandato real", action === "pause" ? "Teo no abre operaciones; los stops siguen cargados en Kraken" : "");
-    return;
-  }
+  if (m.mode === "live") throw new Error("Meridiano ya no opera con dinero real.");
   if (action === "pause") {
     await q("update trading_mandates set status='paused' where id=$1", [m.id]);
     await logEvent(uid, "Vos", "Pausaste el mandato de trading");

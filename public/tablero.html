@@ -21,7 +21,8 @@ button,select{font:inherit;color:inherit}
 .brand small{display:block;font-family:var(--body);font-weight:400;font-size:12px;color:var(--muted);letter-spacing:0;margin-top:6px}
 .nav{display:flex;flex-direction:column;gap:11px}
 .nav-g{display:flex;flex-direction:column;gap:2px}
-.nav-h{padding:0 10px 3px;font-size:12px;font-weight:600;color:var(--muted)}
+.nav-h{display:flex;align-items:center;gap:8px;padding:0 10px 3px;font-size:11px;font-weight:400;color:var(--muted)}
+.nav-h::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--ink) 22%,transparent)}
 .nav a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6.5px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:500}
 .nav a:hover{background:var(--surface-2)}
 .nav a[aria-current="page"]{background:var(--accent);color:var(--accent-ink)}
@@ -41,7 +42,7 @@ select,.btn{background:var(--surface);border:1px solid var(--line);border-radius
 .banner{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);border-radius:6px;padding:8px 12px;margin-bottom:14px;font-weight:500}
 .sim{background:var(--info-bg);color:var(--info);border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:14px}
 .plan{min-width:240px}.nw{white-space:nowrap}
-.sim.live-note,.sim.crit-note{background:var(--crit-bg,#fdecec);color:var(--crit,#b42318)}
+.sim.crit-note{background:var(--crit-bg,#fdecec);color:var(--crit,#b42318)}
 /* tablero */
 .grid{display:grid;gap:16px}
 .g-4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
@@ -101,8 +102,18 @@ summary{cursor:pointer;color:var(--accent);font-weight:500}
 .teams{display:flex;flex-direction:column;gap:16px;min-width:0}
 .team h3{font-family:var(--display);font-size:15px;font-weight:700;margin:0 0 8px;display:flex;align-items:center;gap:2px}
 .team h3 .num{color:var(--muted);font-weight:400;font-size:12px;margin-left:6px}
-.office{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(280px,1fr);gap:16px;align-items:start}
-.office-stage{padding:0;overflow:hidden}
+.office{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.office.open{grid-template-columns:minmax(0,2.4fr) minmax(280px,1fr)}
+.office-stage{position:relative;padding:0;overflow:hidden}
+.of-info{position:absolute;right:10px;top:10px;z-index:1}
+.of-info b{display:inline-block;min-width:18px;margin-left:7px;padding:0 5px;border-radius:9px;background:var(--warn-bg);color:var(--warn);font-weight:600;text-align:center}
+.of-phead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.of-need,.of-who.of-need{display:block;padding:10px 12px;margin-bottom:8px;border-radius:10px;background:var(--warn-bg);color:var(--ink);text-decoration:none;font-size:14px}
+.of-need b{display:block;font-weight:600}.of-need span{font-size:13px;color:var(--muted)}
+.of-need:hover b{text-decoration:underline}
+.of-who{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;padding:8px 6px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.of-who:hover{background:var(--surface-2)}.of-who small{display:block;color:var(--muted);font-size:12.5px}
+#sala-ficha h3{font-size:14px;font-weight:600;margin:14px 0 6px}
 .office-help{padding:9px 14px;margin:0;line-height:1.7}
 .office-help b{font-weight:600;color:var(--ink)}
 .stage{position:relative;height:clamp(460px,70vh,760px);background:linear-gradient(var(--surface-2),var(--bg));touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;outline-offset:-2px}
@@ -193,11 +204,12 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
   .nav{flex-direction:row;overflow-x:auto;gap:8px;flex:1;scrollbar-width:none}
   .nav-g{flex-direction:row;align-items:center;gap:4px;flex:none}
   .nav-g+.nav-g{border-left:1px solid var(--line);padding-left:8px}
-  .nav-h{padding:0 2px;white-space:nowrap}
+  .nav-h{padding:0 2px;white-space:nowrap}.nav-h::after{display:none}
   .nav a{white-space:nowrap;padding:6px 9px;font-size:14px}
   .main{padding:14px 16px 40px}
   .top h1{font-size:24px}
-  .agents,.office{grid-template-columns:1fr}
+  .agents,.office,.office.open{grid-template-columns:minmax(0,1fr)}
+  #sala-ficha{scroll-margin-top:72px} /* que la barra fija del menú no tape el encabezado del panel */
   .stage{height:440px}
   .office-help{font-size:12px}
   .bar-row{grid-template-columns:96px 1fr 76px}
@@ -388,7 +400,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 <body>
 <div class="app">
   <aside class="rail">
-    <div class="brand">Meridiano<small>Finanzas personales entre países, con agentes</small></div>
+    <div class="brand">Meridiano<small>Finanzas personales</small></div>
     <nav class="nav" id="nav" aria-label="Secciones"></nav>
     <div class="rail-foot" id="foot">v0.3. Los datos salen de la base; la vigilancia diaria y tu Claude mantienen a los agentes trabajando.</div>
   </aside>
@@ -672,7 +684,7 @@ V.agentes=function(){
 };
 function ficha(sel){var k=agentState(sel);
   return '<span class="num" style="color:var(--muted);font-size:12px">'+areaDot(sel.area)+esc(areaName(sel.area))+' · Agente '+sel.c+'</span><h2>'+esc(k==="idea"?"Puesto vacante":sel.p)+'</h2>'+
-   '<p class="sub" style="margin:0 0 8px">'+esc(sel.title)+' · '+esc(sel.n)+'</p>'+stPill(k)+
+   '<p class="sub" style="margin:0 0 8px">'+esc(sel.title)+' · '+esc(sel.n)+'</p>'+(k==="idea"?'<p class="sub" style="margin:0">Este puesto todavía no está activo. No tenés que hacer nada.</p>':stPill(k))+
    '<p style="margin:10px 0 0">'+esc(sel.obj)+'</p><p style="margin:10px 0 0"><button type="button" class="btn small" data-chat="'+sel.c+'">Ver conversación</button></p>'+
    '<div class="runs"><div><span>Tarea actual</span>'+esc(sel.task)+'</div><div><span>Última ejecución</span>'+esc(sel.last)+'</div><div><span>Próxima ejecución</span>'+(k==="off"?"En pausa":esc(sel.next))+'</div><div><span>Resultado</span>'+esc(sel.res)+'</div></div>'+
    '<dl><dt>Bandeja</dt><dd>'+(sel.inbox?'<a href="#tareas">'+sel.inbox+(sel.inbox===1?' tarea pendiente':' tareas pendientes')+'</a>':'Sin tareas pendientes')+'</dd><dt>Frecuencia</dt><dd>'+esc(sel.schedule||"A pedido")+'</dd><dt>Modelo sugerido</dt><dd>'+esc(sel.model||"A tu elección")+'</dd><dt>Datos</dt><dd>'+esc(sel.data)+'</dd><dt>Entregables</dt><dd>'+esc(sel.out)+'</dd><dt>Permisos</dt><dd>'+esc(sel.perm)+'</dd><dt>Indicador</dt><dd>'+esc(sel.kpi)+'</dd><dt>Depende de</dt><dd>'+esc(sel.dep)+'</dd><dt>Escala cuando</dt><dd>'+esc(sel.esc)+'</dd><dt>Costo estimado</dt><dd>'+esc(sel.cost)+'</dd></dl>';}
@@ -697,25 +709,55 @@ function officeData(){
       tes:{t:"Efectivo libre",big:money(cash),lines:[ACCOUNTS.length+" cuentas en "+ZONES.length+" jurisdicciones","Reserva fiscal aparte: "+money(rsv)]},
       fis:{t:"Calendario fiscal",big:FISCAL[0]?FISCAL[0].d:"Sin fechas",lines:FISCAL[0]?[FISCAL[0].t,"Reserva menos impuesto: "+money(rsv-liabs())]:[]},
       per:{t:"Tasa de ahorro",big:i?pct(sav/i):"Sin datos",lines:["Último mes: "+(FLOW.m[n]||""),"Ahorro "+money(sav)]},
-      cre:(TRADING&&TRADING.mandate&&(TRADING.mandate.status==="active"||TRADING.mandate.status==="paused"))?TRADING.mandate.mode==="live"?{t:"Mandato real · Kraken",big:"AUD "+nf0.format(TRADING.mandate.equity),lines:["Piso "+nf0.format(TRADING.mandate.floor)+" · objetivo "+nf0.format(TRADING.mandate.target),((TRADING.live&&TRADING.live.positions)||[]).map(function(p){return p.asset;}).join(" · ")||"En AUD"]}:{t:"Mandato de trading · simulado",big:"AUD "+nf0.format(TRADING.mandate.equity),lines:["Piso "+nf0.format(TRADING.mandate.floor)+" · objetivo "+nf0.format(TRADING.mandate.target),TRADING.mandate.units>0?"En BTC, stop "+nf0.format(TRADING.mandate.stop):"En AUD, esperando señal"]}:{t:"Ingreso del mes",big:money(i),lines:prev?[(i>=prev?"+":"−")+" "+pct(Math.abs(i-prev)/prev)+" contra el mes anterior"]:[]},
+      cre:(TRADING&&TRADING.mandate&&(TRADING.mandate.status==="active"||TRADING.mandate.status==="paused"))?{t:"Mandato de trading · simulado",big:"AUD "+nf0.format(TRADING.mandate.equity),lines:["Piso "+nf0.format(TRADING.mandate.floor)+" · objetivo "+nf0.format(TRADING.mandate.target),TRADING.mandate.units>0?"En BTC, stop "+nf0.format(TRADING.mandate.stop):"En AUD, esperando señal"]}:{t:"Ingreso del mes",big:money(i),lines:prev?[(i>=prev?"+":"−")+" "+pct(Math.abs(i-prev)/prev)+" contra el mes anterior"]:[]},
       dec:{t:"Decisiones pendientes",big:String(PROPS.length),lines:PROPS.slice(0,3).map(function(p){return p.t;})},
       rec:{t:"Meridiano",big:state.paused?"En pausa":"Operando",lines:[USER.demo?"Datos de ejemplo":(USER.name||""),active+" de "+AGENTS.length+" puestos cubiertos"]},
       pla:{t:"Conexiones",big:okc+" de "+racks.length+" al día",lines:["Un rack por fuente de datos","Verde al día · ámbar envejecido · rojo vencido"]}
     }
   };
 }
+// Panel de la oficina: cerrado al entrar, para ver el 3D completo. Se abre al elegir a alguien o con el botón Detalle.
+function officeState(){return state.office||(state.office={open:false,sel:null});}
+// Solo lo que necesita una acción de la persona. Un puesto sin activar no es un aviso.
+function officeNeeds(){
+  return PROPS.map(function(p){return {t:p.t,d:who(p.ag)+" espera tu decisión",h:"decisiones"};})
+  .concat(AGENTS.filter(function(a){return agentState(a)==="wait";}).map(function(a){return {t:a.p+" espera datos tuyos",d:a.res,c:a.c};}))
+  .concat(TASKS.filter(function(t){return t.st==="blocked"&&t.from==="user";}).map(function(t){return {t:t.t,d:who(t.to)+" no puede seguir. Falta: "+t.res,h:"tareas"};}));
+}
+function officePanel(){
+  var o=officeState(),sel=AGENTS.filter(function(a){return a.c===o.sel;})[0],close='<button type="button" class="btn small" data-of="close">Ocultar panel</button>';
+  if(sel)return '<div class="of-phead"><button type="button" class="btn small" data-of="all">Ver todo el equipo</button>'+close+'</div>'+ficha(sel);
+  var N=officeNeeds(),on=AGENTS.filter(function(a){return a.st!=="idea";}),off=AGENTS.filter(function(a){return a.st==="idea";});
+  var row=function(a){return '<button type="button" class="of-who" data-agent="'+a.c+'"><span>'+esc(a.p)+'<small>'+esc(a.title)+'</small></span>'+(a.st==="idea"?'':stPill(agentState(a)))+'</button>';};
+  return '<div class="of-phead"><h2>En la oficina</h2>'+close+'</div>'+
+  (N.length?'<h3>Necesitan algo de vos</h3>'+N.map(function(n){var tx='<b>'+esc(n.t)+'</b><span>'+esc(n.d)+'</span>';return n.c?'<button type="button" class="of-who of-need" data-agent="'+n.c+'">'+'<span>'+tx+'</span></button>':'<a class="of-need" href="#'+n.h+'">'+tx+'</a>';}).join(""):'<p class="sub">Nadie necesita nada de vos ahora.</p>')+
+  (on.length?'<h3>Agentes activos</h3>'+on.map(row).join(""):'')+
+  (off.length?'<details><summary>'+off.length+(off.length===1?' puesto sin activar':' puestos sin activar')+'</summary><p class="sub" style="margin:8px 0 4px">Son roles preparados para más adelante. No tenés que hacer nada.</p>'+off.map(row).join("")+'</details>':'');
+}
+function drawOffice(resize){
+  var o=officeState(),box=document.querySelector(".office"),p=document.getElementById("sala-ficha"),b=document.getElementById("of-info");if(!box)return;
+  var n=officeNeeds().length,d=p.querySelector("details"),was=d&&d.open;
+  box.classList.toggle("open",o.open);p.hidden=!o.open;p.innerHTML=o.open?officePanel():"";
+  if(was&&p.querySelector("details"))p.querySelector("details").open=true;
+  b.hidden=o.open;b.innerHTML=n?(n===1?'Aviso':'Avisos')+' <b>'+n+'</b>':'Ver detalle';
+  if(resize&&sala)sala.resize();
+}
+function officeClick(k){
+  var o=officeState();o.open=k!=="close";o.sel=null;if(sala)sala.select(null,false);drawOffice(true);
+  var f=document.querySelector(o.open?'#sala-ficha [data-of="close"]':"#of-info");if(f)f.focus({preventScroll:true});
+  if(o.open&&window.innerWidth<=860)document.getElementById("sala-ficha").scrollIntoView({block:"start"});
+}
 V.sala=function(){
-  var sel=AGENTS.filter(function(a){return a.c===state.agent;})[0]||AGENTS[0];
-  return '<div class="office"><div class="panel office-stage"><div class="stage" id="stage" tabindex="0" role="application" aria-label="Oficina 3D navegable"></div>'+
+  return '<div class="office"><div class="panel office-stage"><button type="button" class="of-chip of-info" id="of-info" data-of="open" aria-controls="sala-ficha"></button><div class="stage" id="stage" tabindex="0" role="application" aria-label="Oficina 3D navegable"></div>'+
   '<p class="sub office-help"><b>Girar</b> arrastrando · <b>Acercar</b> con rueda o pellizco · <b>Desplazar</b> con clic derecho, Shift o dos dedos · <b>Caminar</b> con W A S D · <b>Ir a un punto</b> con doble clic</p>'+
   '<p class="office-legend"><span><i style="background:#3b82f6"></i>Trabajando</span><span><i style="background:#f0a020"></i>Espera datos o tu aprobación (levanta la mano)</span><span><i style="background:#2fbf71"></i>Completado</span><span><i style="background:#e5484d"></i>Con error</span><span><i style="background:#8a9a98"></i>Programado o puesto vacante</span><span>Los arcos son tareas entre agentes; el número junto a un nombre es su bandeja</span></p></div>'+
-  '<section class="panel ficha" id="sala-ficha" aria-live="polite">'+ficha(sel)+'</section></div>';
+  '<section class="panel ficha" id="sala-ficha" aria-live="polite" aria-label="Detalle de la oficina" hidden></section></div>';
 };
 V.sala.after=function(){
-  var stage=document.getElementById("stage");
+  var stage=document.getElementById("stage");drawOffice();
   var o=window.THREE&&window.Oficina?Oficina.create(stage,{onSelect:function(c){pickAgent(c);},onAct:function(a){if(a==="decisiones")location.hash="#decisiones";}}):null;
   if(!o){stage.outerHTML='<div class="empty" style="margin:16px">Este dispositivo no puede mostrar la oficina en 3D. La subsección Equipo muestra lo mismo, organizado por área.</div>';return;}
-  sala=o;o.update(officeData());o.select(state.agent,false);
+  sala=o;o.update(officeData());o.select(officeState().sel,false);
 };
 V.chat=function(){return '<div id="chat"></div>';};
 V.chat.after=function(){
@@ -723,7 +765,9 @@ V.chat.after=function(){
 };
 function pickAgent(code){
   state.agent=code;
-  if(current()==="sala"&&sala){sala.select(code,true);var a=AGENTS.filter(function(x){return x.c===code;})[0];document.getElementById("sala-ficha").innerHTML=ficha(a);return;}
+  if(current()==="sala"){
+    var o=officeState();o.open=true;o.sel=code;drawOffice(true);if(sala)sala.select(code,true);
+    if(window.innerWidth<=860)document.getElementById("sala-ficha").scrollIntoView({block:"nearest"});return;}
   render();var f=document.querySelector(".ficha");if(f&&window.innerWidth<=860)f.scrollIntoView({block:"start"});
 }
 function who(code){if(code==="user")return "Vos";if(code==="sistema")return "Vigilancia";var a=AGENTS.filter(function(x){return x.c===code;})[0];return a?(a.p||a.n):code;}
@@ -779,45 +823,15 @@ function eqChart(T){
   s+='<text x="'+L+'" y="'+(H-6)+'">'+dayF(pts[0][0])+'</text><text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+dayF(pts[pts.length-1][0])+'</text></svg>';
   return '<div class="chart">'+s+'</div>';
 }
-function dtF(t){return new Intl.DateTimeFormat("es-AR",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t));}
-function tomorrowLocal(){var d=new Date();d.setDate(d.getDate()+1);d.setHours(0,0,0,0);var z=function(n){return String(n).padStart(2,"0");};return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate())+"T00:00";}
-var IST={pending:["Espera tu aprobación","warn","▲"],executed:["Ejecutada","good","✓"],rejected:["Rechazada","idle","■"],failed:["Falló","crit","✕"],dryrun:["Ensayo validado","idle","◷"]};
-function liveView(T,m){
-  var L=T.live||{};
-  if(L.error)return '<div class="sim crit-note">No se pudo leer Kraken: '+esc(L.error)+'</div>';
-  var span=m.target-m.floor,pos=Math.max(0,Math.min(1,(m.equity-m.floor)/span)),cap=(m.capital-m.floor)/span;
-  var worst=L.cash+(L.positions||[]).reduce(function(t,p){return t+p.units*p.sl*(p.fx||1)*0.99;},0);
-  var badge=L.rehearsal?pill("Ensayo hasta "+dtF(L.liveFrom),"warn","◷"):pill("Dinero real","crit","●");
-  var head='<div class="sim live-note"><b>Dinero real en Kraken.</b> Teo elige entradas y stops entre BTC, ETH, SOL y XRP (contra AUD) y las monedas que Nora deja en su lista (contra USD). El código bloquea cualquier orden que, con todos los stops ejecutados, deje el mandato debajo de '+aud0(m.floor)+'. '+(L.rehearsal?'Hasta '+dtF(L.liveFrom)+' Kraken solo valida las órdenes sin ejecutarlas. ':'')+(L.approveFirst?'La primera orden real espera tu aprobación en Decisiones.':'Opera solo dentro de esos límites.')+'</div>';
-  var posT=(L.positions||[]).length?'<div class="scroll"><table><tr><th>Moneda</th><th class="r">Unidades</th><th class="r">Entrada</th><th class="r">Ahora</th><th class="r">Stop</th><th class="r">Take profit</th><th class="r">Resultado</th><th>Plan</th></tr>'+L.positions.map(function(p){var v=p.mark?p.units*p.mark*(p.fx||1):p.cost,r=v-p.cost;return '<tr><td><b style="font-weight:600">'+p.asset+'</b> <span class="sub">'+(p.quote||'AUD')+'</span></td><td class="r num">'+nf2(p.units)+'</td><td class="r num">'+nfp(p.entry)+'</td><td class="r num">'+(p.mark?nfp(p.mark):"—")+'</td><td class="r num">'+nfp(p.sl)+'</td><td class="r num">'+(p.tp?nfp(p.tp):"—")+'</td><td class="r num '+(r>=0?"up":"down")+'">'+(r>=0?"+":"−")+nf0.format(Math.abs(r))+'</td><td class="plan">'+esc(p.rationale)+'</td></tr>';}).join("")+'</table></div>':'<div class="empty">Sin posiciones abiertas: todo en AUD.</div>';
-  var intT=(L.intents||[]).length?'<div class="scroll"><table><tr><th>Cuándo</th><th>Moneda</th><th class="r">Monto</th><th class="r">Stop</th><th>Estado</th><th>Detalle</th></tr>'+L.intents.map(function(i){var s=IST[i.status]||[i.status,"idle",""];return '<tr><td class="num nw">'+dtF(i.created_at)+'</td><td>'+i.asset+'</td><td class="r num">'+nf0.format(i.amount)+'</td><td class="r num">'+nfp(i.sl)+'</td><td>'+pill(s[0],s[1],s[2])+'</td><td class="plan">'+esc(i.result||i.rationale)+'</td></tr>';}).join("")+'</table></div>':'<div class="empty">Teo todavía no propuso ni ensayó órdenes.</div>';
-  var fills=T.fills.length?'<div class="scroll"><table><tr><th>Cuándo</th><th>Operación</th><th class="r">Precio</th><th class="r">Monto</th><th class="r">Comisión</th><th>Motivo</th></tr>'+T.fills.map(function(f){return '<tr><td class="num nw">'+dtF(f.t)+'</td><td>'+FK[f.kind]+'</td><td class="r num">'+nfp(f.price)+'</td><td class="r num">'+nf0.format(f.aud)+'</td><td class="r num">'+nf1.format(f.fee)+'</td><td class="plan">'+esc(f.note)+'</td></tr>';}).join("")+'</table></div>':'<div class="empty">Sin operaciones todavía.</div>';
-  return head+'<div class="grid g-4" style="margin-bottom:16px">'+
-   '<div class="tile"><div class="k">Patrimonio del mandato</div><div class="v">'+aud0(m.equity)+'</div><div class="d"><span class="'+(m.equity>=m.capital?"up":"down")+'">'+(m.equity>=m.capital?"▲ ":"▼ ")+pctS(Math.abs(m.equity/m.capital-1))+'</span> sobre '+aud0(m.capital)+'</div></div>'+
-   '<div class="tile"><div class="k">Estado</div><div class="v" style="font-size:18px;margin-top:8px">'+pill(TSTAT[m.status][0],TSTAT[m.status][1],TSTAT[m.status][2])+' '+badge+'</div><div class="d">'+(L.positions||[]).length+' posiciones abiertas</div></div>'+
-   '<div class="tile"><div class="k">Efectivo del mandato</div><div class="v">'+aud0(L.cash)+'</div><div class="d">'+(L.cashUsd>0.5?'AUD '+nf0.format(L.cashAud)+' + USD '+nf0.format(L.cashUsd):'Disponible para Teo')+'</div></div>'+
-   '<div class="tile"><div class="k">Peor caso con todos los stops</div><div class="v">'+aud0(worst)+'</div><div class="d">Piso '+aud0(m.floor)+' · margen '+aud0(worst-m.floor)+'</div></div></div>'+
-   '<section class="panel" style="margin-bottom:16px"><h2>Entre el piso y el objetivo</h2><div class="trange" role="img" aria-label="Patrimonio '+aud0(m.equity)+' entre piso '+aud0(m.floor)+' y objetivo '+aud0(m.target)+'"><div class="trange-bar"><i style="left:'+(cap*100).toFixed(1)+'%" class="cap"></i><b style="left:'+(pos*100).toFixed(1)+'%"></b></div><div class="trange-lbl"><span>Piso '+aud0(m.floor)+'</span><span>Capital '+aud0(m.capital)+'</span><span>Objetivo '+aud0(m.target)+' → USDC</span></div></div>'+
-   (T.equity.length>1?eqChart(T):"")+'<div class="tform-acts" style="margin-top:12px">'+(m.status==="active"?'<button type="button" class="btn" data-trade="pause">Pausar a Teo</button>':'<button type="button" class="btn primary" data-trade="resume">Reanudar</button>')+'<button type="button" class="btn danger" data-trade="end" data-confirm="0" data-live="1">Vender todo y terminar</button><span class="tmsg" role="status"></span></div><p class="sub" style="margin:8px 0 0">Pausar frena las compras nuevas; los stops ya cargados siguen activos en Kraken.</p></section>'+
-   '<section class="panel" style="margin-bottom:16px"><h2>Posiciones abiertas</h2>'+posT+'</section>'+
-   '<section class="panel" style="margin-bottom:16px"><h2>Lista de Nora</h2><p class="sub">Además de BTC, ETH, SOL y XRP, Teo solo opera estas. Cada una pasa filtros de volumen y spread; fuera de las 4 principales, hasta 35% del patrimonio por moneda. La lista vence a los 4 días si Nora no la renueva.</p>'+((L.watch||[]).length?'<div class="scroll"><table><tr><th>Moneda</th><th>Tesis</th><th>Vence</th></tr>'+L.watch.map(function(w){return '<tr><td><b style="font-weight:600">'+esc(w.asset)+'</b></td><td class="plan">'+esc(w.thesis)+'</td><td class="num nw">'+dtF(w.expires_at)+'</td></tr>';}).join("")+'</table></div>':'<div class="empty">Nora todavía no armó la lista.</div>')+'</section>'+
-   '<section class="panel" style="margin-bottom:16px"><h2>Órdenes propuestas y ensayos</h2>'+intT+'</section>'+
-   '<section class="panel"><h2>Operaciones ejecutadas</h2>'+fills+'</section>';
-}
-function nf2(x){return new Intl.NumberFormat("es-AR",{maximumFractionDigits:x<1?6:x<100?4:2}).format(x);}
-function nfp(x){return x===null||x===undefined?"—":new Intl.NumberFormat("es-AR",{maximumFractionDigits:x<10?4:2}).format(x);}
 V.trading=function(){
   var T=TRADING||{},m=T.mandate,live=m&&(m.status==="active"||m.status==="paused");
-  if(live&&m.mode==="live")return liveView(T,m);
-  var intro='<div class="sim">Modo simulado: el motor usa precios reales de Kraken y aplica tus límites, pero no envía órdenes. El paso a dinero real necesita tu confirmación explícita y una clave de Kraken que pueda operar sin poder retirar.</div>';
+  var intro='<div class="sim">Modo simulado: el motor usa precios reales de Kraken y aplica tus límites, pero no envía órdenes. Meridiano no puede comprar ni vender en Kraken.</div>';
   var strat='<section class="panel"><h2>Cómo decide el motor</h2><ul class="plain"><li>Compra BTC con todo el capital cuando el cierre diario supera la media de 50 días y el máximo de los 20 días anteriores.</li><li>Vende cuando el cierre cae debajo de la media de 50 días, o si toca el stop.</li><li>El stop es el más alto entre un stop móvil (máximo desde la compra menos 3 veces el rango diario promedio) y el precio que deja el patrimonio en el piso más 1%.</li><li>Decide al cierre y ejecuta en la apertura siguiente. Supone 0,4% de comisión y 0,1% de deslizamiento por operación.</li><li>Al llegar al objetivo vende todo y pasa a USDC. Si se queda sin margen sobre el piso, termina en AUD. Un hueco de precio puede perforar el piso.</li></ul></section>';
   if(!live){
     var d=state.tdraft||{capital:2000,floor:1200,target:5000},prev=m?'<section class="panel" style="margin-bottom:16px"><h2>Último mandato</h2><p>'+pill(TSTAT[m.status][0],TSTAT[m.status][1],TSTAT[m.status][2])+' Terminó con <b class="num">'+aud0(m.endValue!==null&&m.endValue!==undefined?m.endValue:m.equity)+'</b> sobre un capital de '+aud0(m.capital)+'.</p></section>':'';
     return intro+prev+'<div class="grid g-2"><section class="panel"><h2>Nuevo mandato</h2><p class="sub">Definí cuánto arriesga el motor. Solo vos podés cambiar estos números.</p>'+
     '<form id="tradeForm" class="tform"><label>Capital, AUD<input id="tr-capital" type="number" min="1" step="1" value="'+d.capital+'"></label><label>Piso, AUD<input id="tr-floor" type="number" min="1" step="1" value="'+d.floor+'"></label><label>Objetivo, AUD<input id="tr-target" type="number" min="1" step="1" value="'+d.target+'"></label>'+
-    '<p class="wide sub" style="margin:0">Al llegar al objetivo: todo a USDC. Mercado: BTC/AUD en Kraken.</p><div class="wide tform-acts"><button type="button" class="btn" data-trade="odds">Calcular probabilidades</button><button type="button" class="btn" data-trade="create">Empezar mandato simulado</button><span class="tmsg" role="status"></span></div></form></section>'+
-    '<section class="panel danger-zone"><h2>Mandato con dinero real</h2><p class="sub">Teo opera BTC, ETH, SOL y XRP contra AUD en tu cuenta de Kraken con los números de la izquierda. Cada compra lleva stop-loss en Kraken y el código rechaza cualquier orden que, con todos los stops ejecutados, deje el mandato debajo del piso. Al objetivo vende todo y pasa a USDC. Hasta la fecha de inicio solo ensaya; la primera orden real espera tu aprobación.</p>'+
-    '<div class="tform"><label>Empieza a operar<input id="tr-from" type="datetime-local" value="'+(state.tfrom||tomorrowLocal())+'"></label><label>Escribí DINERO REAL para confirmar<input id="tr-confirm" autocomplete="off" spellcheck="false"></label><div class="wide tform-acts"><button type="button" class="btn" data-trade="check_keys">Probar claves de Kraken</button><button type="button" class="btn danger" data-trade="create_live">Crear mandato real</button><span class="tmsg" role="status"></span></div></div></section></div>'+
+    '<p class="wide sub" style="margin:0">Al llegar al objetivo: todo a USDC. Mercado: BTC/AUD en Kraken.</p><div class="wide tform-acts"><button type="button" class="btn" data-trade="odds">Calcular probabilidades</button><button type="button" class="btn" data-trade="create">Empezar mandato simulado</button><span class="tmsg" role="status"></span></div></form></section></div>'+
     '<div style="margin-top:16px">'+strat+'</div><div style="margin-top:16px">'+oddsPanel(T.odds)+'</div>';
   }
   var span=m.target-m.floor,pos=Math.max(0,Math.min(1,(m.equity-m.floor)/span)),cap=(m.capital-m.floor)/span,inBtc=m.units>0;
@@ -839,7 +853,7 @@ V.decisiones=function(){
     '<div class="acts"><button type="button" class="btn primary small" data-act="approve" data-id="'+x.id+'">Aprobar</button><button type="button" class="btn small" data-act="reject" data-id="'+x.id+'">Rechazar</button><button type="button" class="btn small" data-act="postpone" data-id="'+x.id+'">Posponer</button></div></article>';}).join(""):'<div class="empty">No hay propuestas pendientes.</div>';
   var extra=[];
   var hist=extra.concat(HISTORY).map(function(h){return '<tr><td class="num" style="white-space:nowrap">'+esc(h.when)+'</td><td>'+esc(h.who)+'</td><td>'+esc(h.what)+'</td><td>'+esc(h.res)+'</td></tr>';}).join("");
-  return '<div class="sim">Aprobar registra tu autorización. Las órdenes de Teo se envían a Kraken al aprobarlas, con los límites controlados de nuevo al precio de ese momento; el resto de las operaciones las ejecutás vos.</div>'+
+  return '<div class="sim">Aprobar registra tu autorización. Meridiano no compra, vende ni transfiere: las operaciones las ejecutás vos.</div>'+
   '<div class="grid" style="gap:12px;margin-bottom:18px">'+cards+'</div>'+
   '<section class="panel"><h2>Historial de acciones y autorizaciones</h2><div class="scroll"><table><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Resultado</th></tr>'+hist+'</table></div></section>';
 };
@@ -1004,18 +1018,19 @@ document.getElementById("view").addEventListener("click",function(e){
   if(planClick(e.target))return;
   var cb=e.target.closest("[data-chat]");
   if(cb){Chat.open(cb.dataset.chat);location.hash="#chat";return;}
+  var ob=e.target.closest("[data-of]");
+  if(ob){officeClick(ob.dataset.of);return;}
   var st=e.target.closest("[data-agent]");
   if(st){pickAgent(st.dataset.agent);return;}
   var b=e.target.closest("[data-act]");
   if(b){b.disabled=true;post("/api/proposals/"+b.dataset.id,{action:b.dataset.act});return;}
   var tb=e.target.closest("[data-trade]");
   if(tb){var act=tb.dataset.trade,msg=tb.parentNode.querySelector(".tmsg");
-    if(act==="end"&&tb.dataset.confirm==="0"){tb.dataset.confirm="1";tb.textContent="Confirmar: "+(tb.dataset.live?"vender todo":"terminar");if(msg)msg.textContent=tb.dataset.live?"Vende a mercado todas las posiciones del mandato y lo cierra. No toca tus otras monedas.":"La posición simulada queda congelada y no se puede reanudar.";return;}
+    if(act==="end"&&tb.dataset.confirm==="0"){tb.dataset.confirm="1";tb.textContent="Confirmar: terminar";if(msg)msg.textContent="La posición simulada queda congelada y no se puede reanudar.";return;}
     var body={action:act};if(document.getElementById("tr-capital")){body.capital=val("tr-capital");body.floor=val("tr-floor");body.target=val("tr-target");state.tdraft={capital:body.capital,floor:body.floor,target:body.target};}
-    if(act==="create_live"){body.confirm=val("tr-confirm").trim();state.tfrom=val("tr-from");body.liveFrom=new Date(val("tr-from")).toISOString();if(body.confirm!=="DINERO REAL"){if(msg)msg.textContent="Escribí DINERO REAL, en mayúsculas, para confirmar.";return;}}
-    tb.disabled=true;if(msg)msg.textContent=act==="odds"?"Simulando 2.000 caminos con el historial de Kraken…":act==="create"?"Creando el mandato…":act==="check_keys"?"Probando las claves sin mover dinero…":act==="create_live"?"Revisando el saldo en Kraken y creando el mandato…":act==="end"?"Vendiendo y cerrando…":"Guardando…";
+    tb.disabled=true;if(msg)msg.textContent=act==="odds"?"Simulando 2.000 caminos con el historial de Kraken…":act==="create"?"Creando el mandato…":"Guardando…";
     fetch("/api/trading",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(body)})
-    .then(function(r){if(r.status===401){location.href="/login";return;}return r.json().then(function(j){tb.disabled=false;if(!r.ok){if(msg)msg.textContent=j.error||"No se pudo completar.";return;}if(act==="check_keys"){if(msg)msg.textContent="Lectura: "+j.read+" · Operación: "+j.trade;return;}if(msg)msg.textContent="Listo.";document.activeElement&&document.activeElement.blur&&document.activeElement.blur();lastJson="";load();});})
+    .then(function(r){if(r.status===401){location.href="/login";return;}return r.json().then(function(j){tb.disabled=false;if(!r.ok){if(msg)msg.textContent=j.error||"No se pudo completar.";return;}if(msg)msg.textContent="Listo.";document.activeElement&&document.activeElement.blur&&document.activeElement.blur();lastJson="";load();});})
     .catch(function(){tb.disabled=false;if(msg)msg.textContent="No se pudo conectar. Revisá tu conexión.";});return;}
   var sy=e.target.closest("[data-sync]");
   if(sy){sy.disabled=true;var sm=document.getElementById("syncMsg");sm.textContent="Sincronizando y revisando…";
@@ -1085,7 +1100,7 @@ document.getElementById("view").addEventListener("submit",function(e){
     state.draft=null;document.activeElement&&document.activeElement.blur&&document.activeElement.blur();load();});})
   .catch(function(){msg.textContent="No se pudo conectar. Revisá tu conexión.";btn.disabled=false;});
 });
-window.addEventListener("hashchange",function(){render();window.scrollTo(0,0);});
+window.addEventListener("hashchange",function(){state.office=null;render();window.scrollTo(0,0);});
 setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(el){el.textContent=clock(el.dataset.tz);});},30000);
 var lastJson="";
 function apply(d,json){
@@ -1095,7 +1110,7 @@ function apply(d,json){
   state.paused=d.paused;if(first){var sb=null;try{sb=localStorage.getItem("mer_base");}catch(e){}state.base=FX[sb]?sb:FX[d.base]?d.base:"AUD";}
   document.getElementById("demoBadge").hidden=!USER.demo;
   if(!first&&current()==="sala"&&sala){
-    sala.update(officeData());var a=AGENTS.filter(function(x){return x.c===state.agent;})[0];if(a)document.getElementById("sala-ficha").innerHTML=ficha(a);
+    sala.update(officeData());drawOffice();
     frame();return;
   }
   // El chat se actualiza solo: volver a dibujarlo cortaría la lectura.

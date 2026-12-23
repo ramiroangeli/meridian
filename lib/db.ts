@@ -1,6 +1,6 @@
 import { SCHEMA, TABLES } from "./schema";
 import { seed } from "./seed";
-import { ORG_SCHEMA, fillOrg, BRIEF_SCHEMA, fillBriefs, ensureAgents } from "./org";
+import { ORG_SCHEMA, fillOrg, BRIEF_SCHEMA, fillBriefs, ensureAgents, syncActive } from "./org";
 
 export type Run = (text: string, params?: unknown[]) => Promise<any[]>;
 const g = globalThis as unknown as { __meridiano?: Promise<Run> };
@@ -37,6 +37,7 @@ async function init(): Promise<Run> {
   for (const s of BRIEF_SCHEMA) await run(s);
   await fillBriefs(run);
   await ensureAgents(run);
+  await syncActive(run);
   return run;
 }
 

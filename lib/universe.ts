@@ -1,9 +1,9 @@
 import { base, explain, normAsset, displayAsset, ticker, KrakenError } from "./kraken";
 import { q } from "./db";
 
-// Universo operable: todos los pares al contado de Kraken que cotizan en AUD o en USD, menos monedas fiat y estables.
-// BTC, ETH, SOL y XRP se operan contra AUD; el resto, contra USD si existe (ahí está la liquidez) y si no contra AUD.
-// Las de CORE siempre están permitidas; el resto, solo si el investigador (N) las puso en la lista vigente.
+// Universo en seguimiento: todos los pares al contado de Kraken que cotizan en AUD o en USD, menos monedas fiat y estables.
+// BTC, ETH, SOL y XRP se miran contra AUD; el resto, contra USD si existe (ahí está la liquidez) y si no contra AUD.
+// Las de CORE se siguen siempre; el resto, solo si el investigador (N) las puso en la lista vigente. Nada de esto opera.
 export const CORE = ["BTC", "ETH", "SOL", "XRP"];
 const NOT_TRADED = new Set(["AUD", "USD", "EUR", "GBP", "CAD", "CHF", "JPY", "USDT", "USDC", "DAI", "PYUSD", "USDG", "TUSD", "USDS", "RLUSD", "EURC", "EURT", "FDUSD", "USDE", "USDQ", "USDR", "AUDX", "AUDD", "USD1", "EURQ", "EURR", "GHO", "FRAX", "LUSD", "USDP", "GUSD", "UST", "AUSD", "FIDD", "BRL1", "EUROP", "USDF", "TBTC"]);
 export const LIQ = { minVolAud: 150_000, maxSpread: 0.006, maxWeight: 0.35, watchDays: 4, maxWatch: 10 };
