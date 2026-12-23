@@ -17,7 +17,8 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 37, tools.join(", "));
+check("lista de herramientas", tools.length === 32, tools.join(", "));
+check("no expone herramientas para operar", !tools.some((t) => /trade|position$|stop|order|refresh_trading|trading_keys/.test(t)) && (await client.callTool({ name: "place_trade", arguments: {} }).then((r) => !!r.isError, () => true)));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -110,8 +111,8 @@ if (process.env.E2E_RESET === "1") {
   const sign = (path, nonce, body) => createHmac("sha512", Buffer.from(SECRET, "base64")).update(Buffer.concat([Buffer.from(path), createHash("sha256").update(nonce + body).digest()])).digest("base64");
   const PRICES = { ADAUSD: 0.78, DOGEUSD: 0.25, ADAAUD: 1.2, PEPEAUD: 0.00002, ETHAUD: 5000, SOLAUD: 300, XRPAUD: 3.5, USDCAUD: 1.54, XBTAUD: 140000, HYPEUSD: 40, AUDUSD: 0.65, EURUSD: 1.08, USDCUSD: 1, BABYUSD: 0.02 };
   const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), CLOSES = { "UNO.DEX": { [dayAgo(3)]: 100, [dayAgo(1)]: 110 }, "DOS.DEX": { [dayAgo(3)]: 20, [dayAgo(1)]: 18 } };
-  let closeCalls = 0, bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
-  const ORDERS = {}; // órdenes reales simuladas: mercado se completa al instante; stop-loss se ejecuta si el precio lo toca
+  let closeCalls = 0, bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0;
+  const forbidden = []; // consultas privadas que no son de lectura
   const META = { XBTAUD: ["0.00005", 1, "XXBTZAUD", "XXBT"], ETHAUD: ["0.002", 2, "XETHZAUD", "XETH"], SOLAUD: ["0.02", 2, "SOLAUD", "SOL"], XRPAUD: ["2", 5, "XXRPZAUD", "XXRP"], USDCAUD: ["5", 4, "USDCAUD", "USDC"], ADAAUD: ["5", 5, "ADAAUD", "ADA"], PEPEAUD: ["100000", 9, "PEPEAUD", "PEPE"], AUDUSD: ["5", 5, "AUDUSD", "ZAUD", "ZUSD"], ADAUSD: ["5", 6, "ADAUSD", "ADA", "ZUSD"], DOGEUSD: ["50", 7, "XDGUSD", "XXDG", "ZUSD"], USDCUSD: ["5", 4, "USDCUSD", "USDC", "ZUSD"] };
   const VOL = { ADAAUD: 500000, PEPEAUD: 50000000, ADAUSD: 1000000, DOGEUSD: 10000000 }; // PEPE: AUD 1.000 en 24 h, no pasa el filtro
   const keyOf = (alt) => (META[alt] ? META[alt][2] : alt), altOf = (k) => Object.keys(META).find((a) => META[a][2] === k || a === k);
@@ -144,25 +145,10 @@ if (process.env.E2E_RESET === "1") {
       }
       privateCalls++;
       const nonce = new URLSearchParams(body).get("nonce");
-      if (!["testkey", "tradekey"].includes(req.headers["api-key"]) || req.headers["api-sign"] !== sign(u.pathname, nonce, body)) { badSig++; return send({ error: ["EAPI:Invalid signature"] }); }
+      if (req.headers["api-key"] !== "testkey" || req.headers["api-sign"] !== sign(u.pathname, nonce, body)) { badSig++; return send({ error: ["EAPI:Invalid signature"] }); }
       if (u.pathname === "/0/private/Balance") return send({ error: [], result: { ZAUD: "2000.2063", XXBT: "0.05715759", "XBT.F": "0.001", HYPE: "24.7474144", USDC: "0.20040232", BABY: "0.59172" } });
       if (u.pathname === "/0/private/OpenOrders") return send({ error: [], result: { open: { "OABC-1": { opentm: Date.now() / 1000 - 9 * D, vol: "0.04", descr: { pair: "XBTAUD", type: "buy", ordertype: "limit", price: "90000" } } } } });
-      const P = Object.fromEntries(new URLSearchParams(body));
-      const trade = ["/0/private/AddOrder", "/0/private/CancelOrder", "/0/private/QueryOrders"].includes(u.pathname);
-      if (trade && req.headers["api-key"] !== "tradekey") return send({ error: ["EGeneral:Permission denied"] });
-      if (u.pathname === "/0/private/AddOrder") {
-        if (!PRICES[P.pair]) return send({ error: ["EQuery:Unknown asset pair"] });
-        if (P.validate === "true") { validated++; return send({ error: [], result: { descr: { order: `${P.type} ${P.volume} ${P.pair} @ ${P.ordertype}` } } }); }
-        const id = "O" + ++seq, px = PRICES[P.pair], v = Number(P.volume);
-        ORDERS[id] = P.ordertype === "market" ? { ...P, status: "closed", vol_exec: v, cost: v * px, fee: v * px * 0.004, price: px } : { ...P, stop: P.price, status: "open", vol_exec: 0, cost: 0, fee: 0, price: 0 };
-        return send({ error: [], result: { txid: [id], descr: { order: "ok" } } });
-      }
-      if (u.pathname === "/0/private/CancelOrder") { const o = ORDERS[P.txid]; if (!o) return send({ error: ["EOrder:Unknown order"] }); if (o.status === "open") o.status = "canceled"; return send({ error: [], result: { count: 1 } }); }
-      if (u.pathname === "/0/private/QueryOrders") {
-        const o = ORDERS[P.txid]; if (!o) return send({ error: [], result: {} });
-        if (o.status === "open" && o.ordertype === "stop-loss" && PRICES[o.pair] <= Number(o.stop)) { const v = Number(o.volume), px = Number(o.stop); Object.assign(o, { status: "closed", vol_exec: v, cost: v * px, fee: v * px * 0.004, price: px }); }
-        return send({ error: [], result: { [P.txid]: { status: o.status, vol_exec: String(o.vol_exec), cost: String(o.cost), fee: String(o.fee), price: String(o.price) } } });
-      }
+      forbidden.push(u.pathname); // la app no debería pedir nada más que saldos y órdenes abiertas
       send({ error: ["EGeneral:Unknown method"] });
     });
   }).listen(Number(process.env.MOCK_KRAKEN_PORT || 3199));
@@ -351,45 +337,18 @@ if (process.env.E2E_RESET === "1") {
   check("después del objetivo se puede crear otro", (await tr({ action: "create", capital: 2000, floor: 1200, target: 5000 })).ok);
   check("terminar a mano", (await tr({ action: "end" })).ok && (await state()).trading.mandate.status === "ended");
 
-  // ---------- mandato con dinero real (contra el Kraken simulado) ----------
+  // ---------- sin operaciones con dinero real ----------
   const scan = await call("scan_market");
   const adaRow = !scan.err && scan.data.candidatas.find((c) => c.moneda === "ADA");
   check("Nora barre pares AUD y USD sin estables", !scan.err && scan.data.pares === 7 && adaRow && adaRow.cotiza_en === "USD" && scan.data.candidatas.some((c) => c.moneda === "DOGE") && !scan.data.candidatas.some((c) => ["PEPE", "USDC", "AUD"].includes(c.moneda)), scan.text.slice(0, 160));
   const wl = await call("set_watchlist", { items: [{ asset: "ADA", thesis: "Tendencia diaria limpia y fuerza relativa contra BTC." }, { asset: "PEPE", thesis: "Prueba de una moneda sin liquidez suficiente." }, { asset: "FOO", thesis: "Prueba de una moneda que no existe en Kraken." }] });
   check("la lista descarta lo ilíquido y lo que no cotiza en AUD", !wl.err && wl.data.lista.join() === "ADA" && wl.data.rechazadas.length === 2, wl.text.slice(0, 160));
-  const keys = await (await tr({ action: "check_keys" })).json();
-  check("prueba de claves sin mover dinero", /^ok/.test(keys.read) && /^ok/.test(keys.trade) && validated === 1 && Object.keys(ORDERS).length === 0, JSON.stringify(keys));
-  const plan = { capital: 2000, floor: 1200, target: 5000 };
-  check("mandato real exige escribir DINERO REAL", (await tr({ action: "create_live", ...plan, confirm: "si", liveFrom: new Date(Date.now() + 3600e3).toISOString() })).status === 400);
-  check("mandato real con más capital que el saldo se rechaza", (await tr({ action: "create_live", capital: 3000, floor: 1200, target: 5000, confirm: "DINERO REAL", liveFrom: new Date(Date.now() + 3600e3).toISOString() })).status === 400);
-  check("crea el mandato real en ensayo", (await tr({ action: "create_live", ...plan, confirm: "DINERO REAL", liveFrom: new Date(Date.now() + 3600e3).toISOString() })).ok);
-  r = await state();
-  check("tablero muestra ensayo", r.trading.mandate.mode === "live" && r.trading.live.rehearsal && r.trading.live.cash === 2000);
   const snap = await call("market_snapshot");
-  check("Teo ve las 4 principales y la lista de Nora", !snap.err && snap.data.monedas.map((m) => m.moneda).join() === "BTC,ETH,SOL,XRP,ADA" && snap.data.monedas[4].cotiza_en === "USD" && snap.data.monedas[0].cotiza_en === "AUD" && snap.data.monedas.every((m) => m.media_50d > 0 && m.atr_pct > 0), snap.text.slice(0, 80));
-  const btcTrade = { asset: "BTC", amount_aud: 800, stop_loss: 126000, take_profit: 170000, rationale: "Tendencia diaria sobre la media de 50; stop a 2 ATR, objetivo 2R." };
-  const reh = await call("place_trade", btcTrade);
-  check("en ensayo Kraken solo valida", !reh.err && reh.data.estado === "ensayo" && validated === 2 && Object.keys(ORDERS).length === 0, reh.text.slice(0, 80));
-  const deepT = await call("place_trade", { asset: "BTC", amount_aud: 2000, stop_loss: 71000, rationale: "Prueba de un stop que perfora el piso del mandato." });
-  check("rechaza una orden que con los stops perfora el piso", deepT.err && /piso/.test(deepT.text), deepT.text.slice(0, 90));
-  check("moneda no permitida rechazada por el esquema", (await call("place_trade", { ...btcTrade, asset: "HYPE" })).err);
-  check("terminar el ensayo", (await tr({ action: "end" })).ok);
-  check("crea el mandato real activo", (await tr({ action: "create_live", ...plan, confirm: "DINERO REAL", liveFrom: new Date(Date.now() - 60e3).toISOString() })).ok);
-  const first = await call("place_trade", btcTrade);
-  check("la primera orden real espera aprobación", !first.err && first.data.estado === "esperando_aprobacion" && Object.keys(ORDERS).length === 0, first.text.slice(0, 80));
-  check("no se apilan órdenes pendientes", (await call("place_trade", { ...btcTrade, asset: "ETH", stop_loss: 4500, take_profit: 6000 })).err);
-  r = await state();
-  const fp = r.props.find((p) => p.t === "Primera orden real: comprar BTC");
-  check("la propuesta aparece en Decisiones", !!fp);
-  const ap = await (await post("/api/proposals/" + fp.id, { action: "approve" })).json();
-  check("aprobar ejecuta la compra y carga el stop en Kraken", ap.trade && ap.trade.ok && Object.values(ORDERS).some((o) => o.ordertype === "stop-loss" && o.status === "open" && o.stop === "126000"), JSON.stringify(ap).slice(0, 120));
-  r = await state();
-  const L = r.trading.live;
-  check("posición y caja del mandato", L.positions.length === 1 && L.positions[0].asset === "BTC" && Math.abs(L.cash - (2000 - 800 * 0 - L.positions[0].cost)) < 1e-6 && L.cash < 1210 && !L.approveFirst, `caja ${L.cash.toFixed(2)}`);
-  const eth = await call("place_trade", { asset: "ETH", amount_aud: 600, stop_loss: 4600, take_profit: 5600, rationale: "ETH acompaña la tendencia; stop corto, objetivo 2,5R." });
-  check("después de la primera, opera solo", !eth.err && eth.data.estado === "ejecutada", eth.text.slice(0, 90));
-  check("subir el stop", !(await call("update_stop", { asset: "BTC", stop_loss: 133000 })).err && Object.values(ORDERS).filter((o) => o.ordertype === "stop-loss" && o.pair === "XBTAUD" && o.status === "open").length === 1);
-  check("stop sobre el precio se rechaza", (await call("update_stop", { asset: "BTC", stop_loss: 150000 })).err);
+  check("se ven las 4 principales y la lista de Nora", !snap.err && snap.data.monedas.map((m) => m.moneda).join() === "BTC,ETH,SOL,XRP,ADA" && snap.data.monedas[4].cotiza_en === "USD" && snap.data.monedas[0].cotiza_en === "AUD" && snap.data.monedas.every((m) => m.media_50d > 0 && m.atr_pct > 0), snap.text.slice(0, 80));
+  const mandates = (await state()).trading.mandate.id;
+  check("no se puede crear un mandato real ni desde el tablero", (await tr({ action: "create_live", capital: 2000, floor: 1200, target: 5000, confirm: "DINERO REAL", liveFrom: new Date().toISOString() })).status === 400 && (await tr({ action: "check_keys" })).status === 400 && (await state()).trading.mandate.id === mandates);
+  const teo = (await call("get_agent_brief", { agent_code: "M" })).data, rules = (await call("get_system_status")).data.reglas.join(" ");
+  check("las reglas y la ficha dicen que Teo no opera", /No operás/.test(teo.instrucciones) && /Ningún agente opera/.test(rules) && !/place_trade|close_position|update_stop/.test(rules + JSON.stringify(teo)));
   // ---------- dinero enviado a Argentina: no se cuenta dos veces al cargar el detalle en pesos ----------
   const spent = (x) => x.panel.spendMonths.filter((r) => r.k === "expense").reduce((t, r) => t - r.v, 0), g0 = spent(await state());
   await ml([`1\t06/${prev}\tOtros gastos\t-1000\tAUD\tTransferencia para usar en ARG\tOrigen`], true);
@@ -399,33 +358,7 @@ if (process.env.E2E_RESET === "1") {
   const g2 = await state(), a2 = g2.sent.find((x) => x.to === "Argentina");
   check("el detalle en pesos cuenta una sola vez", near(spent(g2) - g0, 10) && near(a2.detail - ar.detail, 10) && near(a2.moves[0].v, 1000));
 
-  if (process.env.E2E_HOLD) { // permite capturar el tablero con posiciones abiertas
-    const fs = await import("node:fs"); fs.writeFileSync(process.env.E2E_HOLD, "1");
-    while (fs.existsSync(process.env.E2E_HOLD)) await new Promise((ok) => setTimeout(ok, 300));
-  }
-  PRICES.XBTAUD = 132000; PRICES.ETHAUD = 5700;
-  const rec = await call("refresh_trading");
-  r = await state();
-  check("concilia stop ejecutado y take profit", !rec.err && r.trading.live.positions.length === 0 && r.trading.fills.some((f) => f.kind === "stop") && r.trading.fills.some((f) => f.kind === "sell" && /Take profit/.test(f.note)), rec.text.slice(0, 120));
-  await post("/api/pause", { paused: true });
-  check("en pausa global no abre operaciones", (await call("place_trade", { asset: "SOL", amount_aud: 500, stop_loss: 270, rationale: "Prueba durante la pausa global del sistema." })).err);
-  await post("/api/pause", { paused: false });
-  const cashNow = (await state()).trading.live.cash;
-  const adaBig = await call("place_trade", { asset: "ADA", amount_aud: 900, stop_loss: 0.7, rationale: "ADA de la lista de Nora, prueba del tope por moneda." });
-  check("fuera de las 4 principales, máximo 35% del patrimonio", adaBig.err && /35%/.test(adaBig.text), adaBig.text.slice(0, 100));
-  check("moneda fuera de la lista se rechaza", (await call("place_trade", { asset: "PEPE", amount_aud: 100, stop_loss: 0.000015, rationale: "Prueba de una moneda que no está en la lista." })).err);
-  const ada = await call("place_trade", { asset: "ADA", amount_aud: 300, stop_loss: 0.7, take_profit: 0.95, rationale: "ADA de la lista de Nora: tendencia y fuerza contra BTC." });
-  check("opera una moneda de la lista de Nora contra USD", !ada.err && ada.data.estado === "ejecutada" && ada.data.moneda === "USD" && Object.values(ORDERS).some((o) => o.pair === "ADAUSD" && o.ordertype === "stop-loss" && o.status === "open" && o.stop === "0.7"), ada.text.slice(0, 160));
-  check("convirtió AUD a USD dentro del mandato", Object.values(ORDERS).some((o) => o.pair === "AUDUSD" && o.type === "sell") && (await state()).trading.live.cashUsd >= 0);
-  const rLive = (await state()).trading.live, adaPos = rLive.positions.find((p) => p.asset === "ADA");
-  check("posición en USD valuada en AUD", adaPos && adaPos.quote === "USD" && Math.abs(adaPos.cost - 300) < 15 && Math.abs(rLive.equity - (rLive.cash + rLive.positions.reduce((t, p) => t + p.units * p.mark * p.fx, 0))) < 0.01, JSON.stringify(adaPos || {}).slice(0, 160));
-  check("abre SOL", !(await call("place_trade", { asset: "SOL", amount_aud: Math.floor((await state()).trading.live.cash - 50), stop_loss: 285, rationale: "SOL rompe máximos de 20 días; stop debajo del último mínimo." })).err);
-  PRICES.SOLAUD = 1500;
-  await call("refresh_trading"); r = await state();
-  check("al objetivo vende todo y pasa a USDC", r.trading.mandate.status === "target" && Object.values(ORDERS).some((o) => o.pair === "USDCAUD" && o.status === "closed") && r.props.some((p) => p.t === "El mandato real llegó al objetivo"), r.trading.mandate.status);
-  check("al objetivo también vende ADA y pasa los USD a USDC", Object.values(ORDERS).some((o) => o.pair === "ADAUSD" && o.type === "sell" && o.ordertype === "market") && Object.values(ORDERS).some((o) => o.pair === "USDCUSD" && o.status === "closed"));
-  check("no queda ningún stop abierto", Object.values(ORDERS).every((o) => o.status !== "open"));
-  PRICES.XBTAUD = 140000; PRICES.ETHAUD = 5000; PRICES.SOLAUD = 300;
+  check("la app solo leyó Kraken", forbidden.length === 0 && badSig === 0, forbidden.join(", "));
   mock.close();
 }
 
