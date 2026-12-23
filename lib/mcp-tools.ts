@@ -1,5 +1,5 @@
 import { scanMarket, setWatchlist, watchlist } from "./universe";
-import { marketSnapshot } from "./live";
+import { marketSnapshot, placeTrade, closePosition, moveStop, reconcileLive, checkKeys } from "./live";
 import { z } from "zod";
 import { q, currentUser, logEvent } from "./db";
 import { latestBalances, agentRows, rel } from "./state";
@@ -9,6 +9,7 @@ import { goalInput, positionsInput, roleInput, planView, setGoal, setRole, setPo
 import { panelView } from "./panel";
 import { closeView, pendingNotices, markNotified } from "./review";
 import { addMessage, markAnswered, inboxMessages, unanswered, hasSecret, NO_SECRETS, MAX_BODY, MSG_LIMIT_DAY } from "./chat";
+import { openInbox, closeInbox, beat, assertNoChat } from "./wake";
 import { roleOf, ROLE_NAMES } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 
@@ -22,8 +23,8 @@ const fail = (msg: string) => ({ content: [{ type: "text" as const, text: msg }]
 const PAUSED = "El sistema está en pausa. No se registran ejecuciones ni propuestas hasta que el usuario lo reanude desde el tablero.";
 const RULES = [
   "Solo lectura sobre cuentas reales: no ejecutes compras, ventas, transferencias ni retiros.",
-  "Ningún agente opera, tampoco Teo (agente M): el mandato con dinero real terminó en noviembre de 2026 y el servidor no tiene código para enviar órdenes a Kraken.",
-  "Nora (agente N) investiga el mercado y es la única que arma la lista de monedas en seguimiento con set_watchlist. La lista no habilita compras.",
+  "Única excepción: Teo (agente M) opera el mandato de trading real con place_trade, close_position y update_stop, dentro de los límites que el código controla, y solo mientras haya un mandato real activo. Lo inicia el usuario desde el tablero; sin mandato, el servidor rechaza toda orden. Ningún otro agente usa esas herramientas.",
+  "Nora (agente N) investiga el mercado y es la única que arma la lista de monedas operables con set_watchlist. No opera.",
   "Toda acción con dinero se presenta como propuesta con create_proposal y espera la decisión del usuario en el tablero.",
   "Para trabajar como un agente, empezá con get_agent_brief: trae sus instrucciones, el protocolo y su bandeja de tareas.",
   "Antes de trabajar como agente, llamá a start_agent_run; al terminar, a finish_agent_run.",
@@ -265,6 +266,21 @@ async function taskRow(uid: string, id: string) {
   return r[0];
 }
 
+async function sendMessage(a: { from_agent: string; to: string; body: string; alert_keys?: string[] }) {
+  const u = await currentUser();
+  if (u.paused) return fail(PAUSED);
+  if (hasSecret(a.body)) return fail(NO_SECRETS);
+  const from = await findAgent(u.id, a.from_agent), toUser = a.to.toLowerCase() === "user";
+  const to = toUser ? { code: "user", name: "usuario" } : await findAgent(u.id, a.to);
+  if (!from || !to) return fail("Código de agente inexistente. Usá list_agents.");
+  if (from.code === to.code) return fail("Un agente no se escribe a sí mismo.");
+  const day = await q("select count(*)::int as n from agent_messages where user_id=$1 and source='agente' and created_at > now() - interval '1 day'", [u.id]);
+  if (day[0].n >= MSG_LIMIT_DAY) return fail(`Límite de ${MSG_LIMIT_DAY} mensajes de agentes por día alcanzado. Puede ser un bucle: avisale al usuario.`);
+  const id = await addMessage(u.id, { from: from.code, to: to.code, body: a.body, source: "agente" });
+  if (toUser) { await markAnswered(u.id, from.code); await beat(u.id); await markNotified(u.id, from.code, a.alert_keys ?? []); }
+  return ok({ message_id: id, para: to.name });
+}
+
 export function registerTaskTools(server: any) {
   server.registerTool("get_alerts", {
     title: "Avisos para el usuario",
@@ -343,20 +359,7 @@ export function registerTaskTools(server: any) {
       body: z.string().trim().min(1).max(MAX_BODY),
       alert_keys: z.array(z.string().min(3).max(120)).max(50).optional().describe("Solo en mensajes a 'user': las claves de get_alerts o get_monthly_close que contás en este mensaje, para no repetirlas"),
     }),
-  }, async (a: { from_agent: string; to: string; body: string; alert_keys?: string[] }) => {
-    const u = await currentUser();
-    if (u.paused) return fail(PAUSED);
-    if (hasSecret(a.body)) return fail(NO_SECRETS);
-    const from = await findAgent(u.id, a.from_agent), toUser = a.to.toLowerCase() === "user";
-    const to = toUser ? { code: "user", name: "usuario" } : await findAgent(u.id, a.to);
-    if (!from || !to) return fail("Código de agente inexistente. Usá list_agents.");
-    if (from.code === to.code) return fail("Un agente no se escribe a sí mismo.");
-    const day = await q("select count(*)::int as n from agent_messages where user_id=$1 and source='agente' and created_at > now() - interval '1 day'", [u.id]);
-    if (day[0].n >= MSG_LIMIT_DAY) return fail(`Límite de ${MSG_LIMIT_DAY} mensajes de agentes por día alcanzado. Puede ser un bucle: avisale al usuario.`);
-    const id = await addMessage(u.id, { from: from.code, to: to.code, body: a.body, source: "agente" });
-    if (toUser) { await markAnswered(u.id, from.code); await markNotified(u.id, from.code, a.alert_keys ?? []); }
-    return ok({ message_id: id, para: to.name });
-  });
+  }, sendMessage);
 
   server.registerTool("log_conversation", {
     title: "Registrar una charla con el usuario",
@@ -504,13 +507,13 @@ export function registerTradingTools(server: any) {
     const real = t.mandate?.mode === "live";
     const lista = await watchlist(u.id);
     return ok({ ...t, equity: t.equity.slice(-30), lista_de_nora: lista, nota: real
-      ? "Mandato con dinero real, terminado: queda como historial. Meridiano ya no puede enviar órdenes a Kraken."
+      ? "Dinero real. Límites que el código aplica: BTC, ETH, SOL y XRP más la lista vigente de Nora, al contado contra AUD (las 4 principales) o USD (el resto), con liquidez mínima; fuera de las 4 principales, máximo 35% del patrimonio por moneda; una posición por moneda; cada compra lleva stop-loss cargado en Kraken; el patrimonio con todos los stops ejecutados nunca puede quedar debajo del piso; al objetivo se vende todo y pasa a USDC. Capital, piso y objetivo solo los cambia el usuario."
       : "Modo simulado: el motor usa precios reales de Kraken pero no envía órdenes. Capital, piso y objetivo solo los cambia el usuario." });
   });
 
   server.registerTool("market_snapshot", {
     title: "Datos diarios de monedas",
-    description: "Para las monedas indicadas (por defecto, BTC, ETH, SOL, XRP y la lista de Nora) contra AUD: precio actual, cambio a 1, 7 y 30 días, medias de 20, 50 y 200 días, ATR de 14 días (volatilidad diaria en AUD y en %), máximo y mínimo de 30 días. Datos públicos de Kraken.",
+    description: "Para las monedas indicadas (por defecto, las permitidas ahora: BTC, ETH, SOL, XRP y la lista de Nora) contra AUD: precio actual, cambio a 1, 7 y 30 días, medias de 20, 50 y 200 días, ATR de 14 días (volatilidad diaria en AUD y en %), máximo y mínimo de 30 días. Datos públicos de Kraken.",
     inputSchema: z.object({ assets: z.array(z.string().regex(/^[A-Za-z0-9]{2,12}$/)).max(12).optional() }),
   }, async (a: any) => {
     const u = await currentUser();
@@ -526,19 +529,68 @@ export function registerTradingTools(server: any) {
   });
 
   server.registerTool("set_watchlist", {
-    title: "Fijar la lista de monedas en seguimiento",
-    description: "Solo Nora (N). Reemplaza la lista de hasta 10 monedas en seguimiento, además de BTC, ETH, SOL y XRP. No habilita compras. Cada una con su tesis. El código descarta las que no cotizan contra AUD ni USD o no pasan liquidez. La lista vence a los 4 días si no se renueva.",
+    title: "Fijar la lista de monedas operables",
+    description: "Solo Nora (N). Reemplaza la lista de hasta 10 monedas que Teo puede operar además de BTC, ETH, SOL y XRP. Cada una con su tesis. El código descarta las que no cotizan contra AUD ni USD o no pasan liquidez. La lista vence a los 4 días si no se renueva.",
     inputSchema: z.object({ items: z.array(z.object({ asset: z.string().regex(/^[A-Za-z0-9]{2,12}$/), thesis: z.string().min(20).max(400) })).max(10) }),
   }, async (a: any) => {
     const u = await currentUser();
     if (u.paused) return fail("El sistema está en pausa.");
     try {
       const r = await setWatchlist(u.id, "N", a.items);
-      await logEvent(u.id, "Nora (investigación)", `Actualizó la lista en seguimiento: ${r.lista.join(", ") || "vacía"}`, r.rechazadas.length ? "Descartadas: " + r.rechazadas.join("; ") : "");
+      await logEvent(u.id, "Nora (investigación)", `Actualizó la lista operable: ${r.lista.join(", ") || "vacía"}`, r.rechazadas.length ? "Descartadas: " + r.rechazadas.join("; ") : "");
       return ok(r);
     } catch (e: any) { return fail(e?.message || "No se pudo guardar la lista."); }
   });
 
+  server.registerTool("place_trade", {
+    title: "Abrir una operación (dinero real)",
+    description: "Solo Teo (M). Compra a mercado una moneda permitida (BTC, ETH, SOL, XRP contra AUD, o una de la lista vigente de Nora, contra USD si Kraken tiene ese par; siempre al contado). Si hace falta, convierte AUD a USD dentro de la caja del mandato. El monto siempre en AUD; stop y take profit en la moneda del par con parte del efectivo del mandato real y carga un stop-loss en Kraken. Rechaza la orden si: la moneda no está permitida, tiene menos de AUD 150.000 de volumen en 24 h o más de 0,6% de spread, supera 35% del patrimonio (fuera de las 4 principales), ya hay posición en esa moneda, el monto supera el efectivo, el stop no queda entre 0,5% y 50% debajo del precio, o si con todos los stops ejecutados el mandato quedaría debajo del piso. Antes de la fecha de inicio solo ensaya (Kraken valida sin ejecutar). La primera orden real espera la aprobación del usuario.",
+    inputSchema: z.object({
+      asset: z.string().regex(/^[A-Za-z0-9]{2,12}$/).describe("Símbolo de la moneda, p. ej. BTC, ETH, ADA"),
+      amount_aud: z.number().positive().describe("AUD a invertir de la caja del mandato"),
+      stop_loss: z.number().positive().describe("Precio del stop-loss en la moneda de cotización del par (AUD o USD; ver cotiza_en en market_snapshot). Si se toca, vende a mercado."),
+      take_profit: z.number().positive().optional().describe("Precio de venta objetivo, en la misma moneda que el stop. Lo controla Meridiano, no Kraken."),
+      rationale: z.string().min(20).max(600).describe("El plan: por qué esta moneda, por qué este stop y este objetivo, y qué invalida la idea"),
+    }),
+  }, async (a: any) => {
+    const u = await currentUser();
+    try { await assertNoChat(u.id); return ok(await placeTrade(u.id, a)); } catch (e: any) { return fail(e?.message || "No se pudo abrir la operación."); }
+  });
+
+  server.registerTool("close_position", {
+    title: "Cerrar una posición (dinero real)",
+    description: "Solo Teo (M). Cancela el stop y vende a mercado toda la posición del mandato en esa moneda. Nunca vende unidades que no sean del mandato.",
+    inputSchema: z.object({ asset: z.string().regex(/^[A-Za-z0-9]{2,12}$/).describe("Símbolo de la moneda, p. ej. BTC, ETH, ADA"), reason: z.string().min(5).max(300) }),
+  }, async (a: any) => {
+    const u = await currentUser();
+    try { await assertNoChat(u.id); return ok(await closePosition(u.id, a.asset, a.reason)); } catch (e: any) { return fail(e?.message || "No se pudo cerrar."); }
+  });
+
+  server.registerTool("update_stop", {
+    title: "Mover un stop-loss (dinero real)",
+    description: "Solo Teo (M). Carga un stop nuevo en Kraken (precio en la moneda del par) y cancela el anterior. Subirlo siempre se permite; bajarlo solo si el peor caso del mandato sigue sobre el piso.",
+    inputSchema: z.object({ asset: z.string().regex(/^[A-Za-z0-9]{2,12}$/).describe("Símbolo de la moneda, p. ej. BTC, ETH, ADA"), stop_loss: z.number().positive() }),
+  }, async (a: any) => {
+    const u = await currentUser();
+    try { await assertNoChat(u.id); return ok(await moveStop(u.id, a.asset, a.stop_loss)); } catch (e: any) { return fail(e?.message || "No se pudo mover el stop."); }
+  });
+
+  server.registerTool("refresh_trading", {
+    title: "Conciliar el mandato real con Kraken",
+    description: "Revisa stops ejecutados, take profits alcanzados, objetivo y piso, y registra el patrimonio. Teo lo llama al empezar cada turno.",
+    inputSchema: z.object({}),
+  }, async () => {
+    const u = await currentUser();
+    try { return ok({ resultado: (await reconcileLive(u.id)) ?? "No hay mandato real en curso." }); } catch (e: any) { return fail(e?.message || "No se pudo conciliar."); }
+  });
+
+  server.registerTool("check_trading_keys", {
+    title: "Probar las claves de Kraken",
+    description: "Prueba la clave de lectura (saldos) y la de operación (saldos y una orden mínima que Kraken valida sin ejecutar). No mueve dinero.",
+    inputSchema: z.object({}),
+  }, async () => {
+    try { return ok(await checkKeys()); } catch (e: any) { return fail(e?.message || "No se pudo probar."); }
+  });
   server.registerTool("simulate_trading_plan", {
     title: "Simular un plan de trading",
     description: "Calcula, con el historial diario real de BTC/AUD en Kraken, la probabilidad de llegar al objetivo antes que al piso: con la tendencia histórica, sin tendencia y contra comprar y mantener. Como máximo una vez cada 10 minutos.",
@@ -549,4 +601,38 @@ export function registerTradingTools(server: any) {
     if (last.length) return fail("Ya se calculó hace menos de 10 minutos. Leé el resultado con get_trading_status.");
     try { return ok(await computeOdds(u.id, a)); } catch (e: any) { return fail(e?.message || "No se pudo simular."); }
   });
+}
+
+// ---------- Conector del chat ----------
+/*
+ Contestar el chat lo dispara un mensaje, así que esa tarea tiene un conector propio con lo mínimo: leer, proponer y contestar.
+ Es una lista de lo permitido: una herramienta nueva, como las de operar, queda afuera salvo que se agregue acá.
+ No sumar ninguna que opere, mueva dinero, cambie datos o le deje trabajo a otro agente.
+*/
+export const CHAT_TOOLS = new Set(["get_system_status", "get_overview", "list_accounts", "list_transactions", "list_agents", "list_proposals", "list_events", "list_tasks",
+  "get_dashboard", "get_plan", "get_monthly_close", "get_trading_status", "market_snapshot", "scan_market", "create_proposal"]);
+export const onlyChatTools = (server: any) => ({ registerTool: (name: string, ...rest: unknown[]) => { if (CHAT_TOOLS.has(name)) server.registerTool(name, ...rest); } });
+
+export function registerChatTools(server: any) {
+  server.registerTool("get_chat_inbox", {
+    title: "Mensajes del chat sin responder",
+    description: "Para la tarea que contesta el chat. Trae los mensajes que el usuario dejó en Agentes → Chat, agrupados por agente, con las instrucciones de cada uno, la charla anterior y cómo contestar. Al terminar, llamá a finish_chat.",
+    inputSchema: z.object({}),
+  }, async () => {
+    const u = await currentUser();
+    if (u.paused) { await closeInbox(u.id, false, "Los agentes están en pausa."); return fail(PAUSED); }
+    return ok(await openInbox(u.id));
+  });
+
+  server.registerTool("finish_chat", {
+    title: "Terminar de contestar el chat",
+    description: "Cierra lo que abrió get_chat_inbox. Con 'done', si quedan mensajes sin responder no cierra y te los devuelve. Con 'err', el usuario ve en el chat que no se pudo contestar y el motivo.",
+    inputSchema: z.object({ status: z.enum(["done", "err"]), note: z.string().trim().max(200).default("").describe("Con 'err': qué falló, en una oración para el usuario") }),
+  }, async ({ status, note }: { status: "done" | "err"; note: string }) => ok(await closeInbox((await currentUser()).id, status === "done", note)));
+
+  server.registerTool("send_message", {
+    title: "Contestarle al usuario",
+    description: "Un agente le contesta al usuario en Agentes → Chat. Desde este conector no se le escribe a otros agentes.",
+    inputSchema: z.object({ from_agent: z.string().length(1).describe("Código del agente que contesta"), body: z.string().trim().min(1).max(MAX_BODY) }),
+  }, async (a: { from_agent: string; body: string }) => sendMessage({ ...a, to: "user" }));
 }

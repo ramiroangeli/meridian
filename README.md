@@ -8,14 +8,14 @@ Finanzas personales entre países, con agentes. Versión 0.2: base de datos, con
 - **Tu Claude** es el motor de los agentes. Se conecta por MCP, lee datos, registra ejecuciones y deja propuestas.
 - **Vos** aprobás, rechazás o posponés desde el tablero. El conector no puede aprobar, pausar ni cambiar permisos.
 
-No hay llamadas a una API de modelo: el costo de IA es la suscripción de Claude de cada usuario.
+No hay llamadas a una API de modelo: el costo de IA es la suscripción de Claude de cada usuario. Las respuestas del chat despiertan una tarea de ese mismo Claude.
 
 ## Probarlo en tu computadora
 
 ```bash
 npm install
 npm run build && npm start        # http://localhost:3000
-npm test                          # comprobaciones de punta a punta, con el servidor en marcha
+npm test                          # 18 comprobaciones de punta a punta, con el servidor en marcha
 ```
 
 Sin `DATABASE_URL` usa una base Postgres embebida en `.data/` y carga datos de ejemplo. En local, el tablero queda abierto y el token del conector es `dev-token`.
@@ -39,6 +39,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
 | `get_alerts` | Lo único por lo que Alma le escribe al usuario, sin repetir lo ya avisado |
 | `get_monthly_close` | Cierre del mes para Bruno: gastos contra el promedio, lo raro y las diferencias de saldos |
+| `get_chat_inbox`, `finish_chat` | Solo en el conector del chat. Los mensajes del chat sin responder, con lo necesario para contestarlos, y el cierre |
 | `send_message`, `log_conversation` | Mensajes de un agente al usuario o a un colega, y registro de una charla en Claude |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
@@ -82,9 +83,28 @@ Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente
 ## Chat de Agentes
 
 - Agentes → Chat muestra lo que el usuario habla con cada agente, lo que los agentes se dicen entre sí y lo que le reportan a Alma. `lib/chat.ts` lo arma con filas que ya existen (tareas, cierres de turno, propuestas) y con `agent_messages`.
-- El usuario puede escribirle a un agente. No se llama a ningún modelo: el agente lo recibe con `get_agent_brief` y contesta con `send_message` la próxima vez que trabaja desde Claude. Hasta entonces figura sin responder.
+- El usuario puede escribirle a un agente. Con las respuestas automáticas configuradas, la app avisa a su Claude y el agente contesta solo. Sin ellas, lo recibe con `get_agent_brief` y contesta la próxima vez que trabaja desde Claude.
 - Una charla en Claude aparece solo si el agente la registra con `log_conversation`. Lo que se habló antes de que existiera esa herramienta no está.
 - Se rechazan mensajes con números de cuenta, tarjeta o IBAN. Un mensaje no aprueba propuestas ni cambia permisos. Límite: 60 mensajes de agentes por día.
+
+## Respuestas automáticas
+
+Cuando el usuario escribe en el chat, la app dispara una [tarea programada de Claude](https://code.claude.com/docs/en/routines) por su API. Usa el plan de Claude del usuario, no la API paga.
+
+- **Recorrido:** la app espera 20 segundos para juntar mensajes seguidos y manda un aviso sin el texto. Claude lee los mensajes con `get_chat_inbox`, contesta con `send_message` y cierra con `finish_chat`, que le devuelve lo que haya entrado mientras tanto.
+- **Consumo:** un solo aviso activo a la vez, hasta 30 por día (`WAKE_LIMIT_DAY`, en `lib/wake.ts`), sin reintentos automáticos.
+- **Quién puede disparar:** solo el tablero, con sesión iniciada. El conector no puede.
+- **Conector propio:** la tarea usa una dirección aparte, con clave derivada de `MCP_TOKEN`, que solo expone `CHAT_TOOLS` (en `lib/mcp-tools.ts`): leer, proponer y contestar. Una herramienta nueva, como las de operar, no aparece ahí aunque haya un mandato activo. `get_chat_inbox` y `finish_chat` existen solo en ese conector, así que una tarea armada con el completo no puede contestar. Además, mientras hay una respuesta en curso el servidor rechaza comprar, vender y mover stops desde cualquier conector.
+- **Puestos sin activar:** contestan consultas con sus instrucciones, sin quedar activados.
+- **Estados en el chat:** enviado, avisado, trabajando, respondido o fallido con el motivo y "Reintentar". Un aviso sin novedades por 10 minutos, o 15 si ya había empezado, figura como fallido. "Copiar pedido" sigue disponible.
+
+Configuración:
+
+1. En Agentes → Chat, con un agente elegido, abrir "Configurar las respuestas automáticas" y copiar la dirección del conector. Agregarla en Claude como conector personalizado, con el nombre "Meridian chat".
+2. En [claude.ai/code/routines](https://claude.ai/code/routines), crear una tarea con las instrucciones que se copian del mismo lugar, disparador **API**, este repositorio y **solo** el conector "Meridian chat". Quitar los demás: vienen incluidos.
+3. En Vercel, cargar `CLAUDE_ROUTINE_URL` (la dirección que termina en `/fire`) y `CLAUDE_ROUTINE_TOKEN` (la clave, que se muestra una sola vez), y volver a desplegar.
+
+Las tareas con disparador API están en versión preliminar y pueden cambiar. Prueba con un Claude simulado: `WAKE_PORT` en `scripts/e2e.mjs`.
 
 ## Cierre mensual y avisos
 
@@ -168,11 +188,20 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - `lib/trading.ts`: el paso diario lo corre la vigilancia. No hay código que envíe órdenes reales.
 - Agente M, Teo Varela (Head of Trading), con las herramientas `get_trading_status` y `simulate_trading_plan`.
 
-## Sin operaciones con dinero real
+## Mandato con dinero real (Teo)
 
-- El mandato con dinero real terminó en noviembre de 2026. Desde entonces ningún agente opera, tampoco Teo: se quitó del servidor el código que creaba, movía y cancelaba órdenes.
-- `lib/kraken.ts` solo permite dos consultas privadas, saldos y órdenes abiertas. Cualquier otra ruta se rechaza antes de salir, aunque la clave tuviera permiso para operar.
-- La app usa solo `KRAKEN_API_KEY/SECRET`, con permisos de consulta. `KRAKEN_TRADE_KEY/SECRET` ya no se usan: hay que borrar esa clave en Kraken y las variables en Vercel.
-- Aprobar una propuesta registra la decisión. No envía órdenes.
-- El historial del mandato queda en las tablas `trading_*` y se lee con `get_trading_status`.
-- Nora (agente N) arma con `set_watchlist` una lista de hasta 10 monedas en seguimiento, que vence a los 4 días. Filtros: volumen de 24 h de AUD 150.000 o más y spread de hasta 0,6 %. La lista no habilita compras. `market_snapshot` y `scan_market` leen datos públicos.
+- Está apagado mientras no haya un mandato real activo: el servidor rechaza toda orden. Solo el usuario lo inicia, desde el tablero.
+- Dos claves de Kraken: `KRAKEN_API_KEY/SECRET` (solo consulta) y `KRAKEN_TRADE_KEY/SECRET` (crear, modificar y cancelar órdenes; **nunca** retiro ni depósito).
+- Se crea desde Trading → "Mandato con dinero real", escribiendo `DINERO REAL`. Antes de la fecha de inicio, toda orden se envía con `validate=true` (Kraken la valida sin ejecutarla).
+- La primera orden real queda como propuesta en Decisiones; aprobarla la ejecuta, controlando de nuevo los límites al precio del momento.
+- Límites en `lib/risk.ts` (los aplica el código, no el agente): BTC, ETH, SOL y XRP contra AUD al contado; una posición por moneda; stop-loss obligatorio cargado en Kraken; patrimonio con todos los stops ejecutados ≥ piso; mover un stop hacia abajo solo si el peor caso sigue sobre el piso; al objetivo vende todo y compra USDC; al piso vende todo y se detiene; la pausa global bloquea compras.
+- Solo vende unidades registradas en el mandato: no toca el resto de tus monedas.
+- Herramientas MCP de Teo: `market_snapshot`, `place_trade`, `close_position`, `update_stop`, `refresh_trading`, `check_trading_keys`.
+- Pruebas: `npm run test:unit` (incluye `scripts/risk-test.mjs`) y `npm test` con el Kraken simulado (órdenes, stops, take profit, objetivo y USDC).
+
+### Universo abierto y Nora (agente N)
+- Universo: pares al contado de Kraken contra AUD o USD, sin fiat ni estables (`lib/universe.ts`). BTC, ETH, SOL y XRP se operan contra AUD; el resto contra USD si existe.
+- La caja del mandato tiene saldo en AUD y en USD; el motor convierte con AUD/USD cuando hace falta. Todo control de riesgo se hace en AUD; stops y take profits van en la moneda del par.
+- BTC, ETH, SOL y XRP siempre operables; cualquier otra moneda solo si está en la lista vigente de Nora (`set_watchlist`, hasta 10, vence a los 4 días).
+- Filtros de código al comprar: volumen 24 h ≥ AUD 150.000, spread ≤ 0,6 %, y fuera de las 4 principales, ≤ 35 % del patrimonio por moneda. El peor caso supone 1 % de deslizamiento en esas monedas (0,3 % en las principales).
+- xStocks y derivados de Kraken no están disponibles para cuentas minoristas en Australia.

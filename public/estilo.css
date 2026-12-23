@@ -115,7 +115,7 @@ option{background:var(--surface);color:var(--ink)}
 .banner,.sim,.empty{border-radius:14px}
 .sim,.banner{background:color-mix(in srgb,var(--info-bg) 72%,transparent)}
 .banner{background:color-mix(in srgb,var(--warn-bg) 80%,transparent);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
-.sim.crit-note{background:color-mix(in srgb,var(--crit-bg) 80%,transparent)}
+.sim.live-note,.sim.crit-note{background:color-mix(in srgb,var(--crit-bg) 80%,transparent)}
 .tip{border-radius:9px;box-shadow:0 8px 20px -8px #0008;transition:opacity var(--t-hover)}
 .bar-track,.dash .gt{background:var(--hover)}
 .cat .gt,.gcat .gt{background:none}
