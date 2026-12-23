@@ -139,7 +139,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Cuánto se fue en cada categoría en el período que elijas: este mes, el pasado, el año, 12 meses, todo, un mes o año puntual, o dos fechas. Cada categoría se abre y muestra sus movimientos.
 - Suma todas las carteras con movimientos. Si hay más de una, se puede ver cada una por separado. Los montos en otra moneda se convierten al último cambio leído.
 - Los traspasos y la compra de vehículos no cuentan como gasto: figuran aparte. Las devoluciones restan.
-- Un traspaso cuya nota nombra a Argentina o Paraguay se muestra como dinero enviado para ese viaje, en Gastos, Caja e Inicio. No suma como gasto ni antes ni después de cargar el detalle en la moneda de allá: lo que cuenta es ese detalle. Los países están en `DESTINATIONS`, en `lib/moneylover-parse.ts`.
+- Un traspaso cuya nota nombra a Argentina o Paraguay se muestra como dinero enviado para ese viaje, en Gastos, Caja, Plan e Inicio. No suma como gasto ni antes ni después de cargar el detalle en la moneda de allá: lo que cuenta es ese detalle. Los países están en `DESTINATIONS`, en `lib/moneylover-parse.ts`.
 - `/api/spending` entrega los movimientos y `public/gastos.js` filtra y dibuja. Sus pruebas están en `scripts/gastos-test.mjs`.
 
 ## Plan
