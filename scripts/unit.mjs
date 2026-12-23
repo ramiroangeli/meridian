@@ -1,6 +1,6 @@
 // Pruebas unitarias sin servidor: firma de Kraken (ejemplo oficial de su documentación) y reglas de vigilancia.
 // Uso: node --experimental-strip-types scripts/unit.mjs
-import { krakenSign, normAsset, displayAsset, assetClass } from "../lib/kraken.ts";
+import { priv, krakenSign, normAsset, displayAsset, assetClass } from "../lib/kraken.ts";
 import { evaluate } from "../lib/rules.ts";
 let fails = 0;
 const check = (n, c, x = "") => { console.log((c ? "ok   " : "FALLA") + " " + n + (x ? "  " + x : "")); if (!c) fails++; };
@@ -11,6 +11,18 @@ const sig = krakenSign("/0/private/AddOrder", "1616492376594",
 check("firma coincide con el ejemplo oficial de Kraken", sig === "4/dpxb3iT4tp/ZCVEwSnEsLxx0bqyhLpdfOpc6fn7OR8+UClSV5n9E6aSS8MPtnRfp32bAb0nmbRn6H8ndwLUQ==", sig.slice(0, 20));
 check("nombres de activos", normAsset("XXBT") === "XBT" && normAsset("XBT.F") === "XBT" && normAsset("ZAUD") === "AUD" && normAsset("HYPE") === "HYPE" && displayAsset("XBT") === "BTC");
 check("clases de activo", assetClass("BTC") === "Bitcoin" && assetClass("AUD") === "Efectivo" && assetClass("USDC") === "Stablecoins" && assetClass("HYPE") === "Otras cripto");
+
+// Aunque la clave tuviera permiso, ninguna ruta de operación ni de retiro sale del servidor.
+process.env.KRAKEN_API_KEY = "k"; process.env.KRAKEN_API_SECRET = "c2VjcmV0bw==";
+let sent = 0; const realFetch = globalThis.fetch;
+globalThis.fetch = async () => { sent++; return Response.json({ error: [], result: {} }); };
+let blocked = 0;
+const writes = ["AddOrder", "AddOrderBatch", "EditOrder", "AmendOrder", "CancelOrder", "CancelAll", "Withdraw", "WalletTransfer"];
+for (const w of writes) await priv("/0/private/" + w).catch(() => blocked++);
+check("Kraken: rechaza operar y retirar sin enviar nada", blocked === writes.length && sent === 0);
+await priv("/0/private/Balance"); await priv("/0/private/OpenOrders");
+check("Kraken: permite leer saldos y órdenes", sent === 2);
+globalThis.fetch = realFetch;
 
 const now = Date.UTC(2026, 10, 17), D = 86_400_000;
 const base = { now, accounts: [], prices: [], openOrders: [], reserve: null, taxDue: 0, syncError: null };
