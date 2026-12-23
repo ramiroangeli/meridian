@@ -45,6 +45,12 @@ window.Gastos = (function () {
     return { daily: daily, list: out };
   }
 
+  // Traspasos a otro país, por cartera de origen y destino.
+  function sent(aside) {
+    var g = {}; aside.forEach(function (m) { if (!m.to) return; var k = m.w + "|" + m.to, o = g[k] = g[k] || { w: m.w, to: m.to, v: 0, moves: [] }; o.v += m.v; o.moves.push(m); });
+    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.v - a.v; });
+  }
+
   /* ---------- pantalla ---------- */
   var x, root, data = null, key = null, error = "", sel = { from: "", to: "" }, wal = -1, open = null, all = false;
   function dfmt(d, o) { return new Intl.DateTimeFormat("es-AR", Object.assign({ timeZone: "UTC" }, o)).format(new Date(ts(d))); }
@@ -74,6 +80,12 @@ window.Gastos = (function () {
     return '<div class="gcat"><button type="button" id="g-c-' + x.esc(c.k) + '" data-cat="' + x.esc(c.k) + '" aria-expanded="' + on + '"><span class="n">' + x.esc(c.n) + "<small>" + plural(c.moves.length, "movimiento", "movimientos") + '</small></span><span class="gt"><i style="width:' + Math.max(0, c.v / top * 100).toFixed(1) + '%"></i></span><span class="num">' + money(c.v) + '</span><span class="num m">' + (tot > 0 ? x.pct(c.v / tot).replace("-", "−") : "") + "</span></button>" +
       (on ? '<div class="gdet"><div class="chart" data-chart="cat"></div>' + moveRows(big, false) + "</div>" : "") + "</div>";
   }
+  // El detalle se busca en todas las carteras, aunque se esté mirando una sola.
+  function trip(s) {
+    var cur = data.currencies[s.to], d = total(within(data.moves, sel, -1).filter(function (m) { return m.cur === cur; }));
+    return '<section class="panel d12 gsent"><div><header><h2>Salió de ' + x.esc(data.wallets[s.w].n) + " para el viaje a " + x.esc(s.to) + '</h2></header><p class="mid">' + money(s.v) + '</p><p class="sub">No está sumado en tus gastos. ' +
+      (d > 0.5 ? "Lo que gastaste allá entra por el detalle en " + cur + ": " + money(d) + " en este período." : "Cuando cargues el detalle en " + cur + ", se cuenta cada gasto de allá y este envío sigue aparte, así nada se cuenta dos veces.") + "</p></div>" + moveRows(s.moves, false) + "</section>";
+  }
   function view() {
     if (error) return '<div class="banner">' + x.esc(error) + "</div>";
     if (!data) return x.empty("Cargando tus gastos…");
@@ -82,34 +94,37 @@ window.Gastos = (function () {
     if (!L.length) return '<div class="dash">' + controls() + '<section class="panel d12"><h2>' + title + "</h2>" + x.empty("No hay gastos cargados en este período.") + "</section></div>";
     var tot = total(L), C = byCategory(L), n = days(c.from, c.to), shown = all ? C : C.slice(0, TOP), rest = C.slice(shown.length), big = L.slice().sort(function (a, b) { return b.v - a.v; }).slice(0, 8);
     var part = c.from > sel.from || c.to < sel.to, A = within(data.aside, sel, wal), why = {};
+    var S = sent(A); A = A.filter(function (m) { return !m.to; });
     A.forEach(function (m) { (why[m.c] = why[m.c] || []).push(m); });
     return '<div class="dash">' + controls() +
       '<section class="panel d4"><p class="k">Gastaste, del ' + title + '</p><p class="big gbig">' + money(tot) + '</p><p class="sub">' + (n >= 45 ? "Unos " + money(tot / n * 365.25 / 12) + " por mes. " : "") + plural(L.length, "movimiento", "movimientos") + " en " + plural(C.length, "categoría", "categorías") + "." + (part ? " Hay datos del " + dLong(c.from) + " al " + dLong(c.to) + "." : "") + "</p>" +
       (A.length ? '<details><summary>Salió de tu cuenta, pero no es gasto: ' + money(total(A)) + "</summary>" + Object.keys(why).map(function (k) { return '<p class="k gwhy"><b>' + x.esc(k) + '</b> <span class="num">' + money(total(why[k])) + "</span></p>" + moveRows(why[k], false); }).join("") + "</details>" : "") + "</section>" +
-      '<section class="panel d8"><header><h2>' + (n <= DAILY ? "Día por día" : "Mes a mes") + "</h2></header>" + (n > DAILY ? '<p class="sub">Tocá un mes para ver solo ese mes.</p>' : "") + '<div class="chart" data-chart="all"></div></section>' +
+      '<section class="panel d8"><header><h2>' + (n <= DAILY ? "Día por día" : "Mes a mes") + "</h2></header>" + (n > DAILY ? '<p class="sub">Tocá un mes para ver solo ese mes.</p>' : "") + '<div class="chart" data-chart="all"></div></section>' + S.map(trip).join("") +
       '<section class="panel d8"><header><h2>En qué se fue</h2></header><p class="sub">Tocá una categoría para ver sus movimientos.</p>' + shown.map(function (k) { return row(k, C[0].v, tot); }).join("") +
       (C.length > TOP ? '<p class="gmore"><button type="button" class="btn small" id="g-all" data-all>' + (all ? "Ver menos" : "Ver " + rest.length + " más, " + money(total([].concat.apply([], rest.map(function (k) { return k.moves; }))))) + "</button></p>" : "") + "</section>" +
       '<section class="panel d4"><header><h2>Los gastos más grandes</h2></header>' + moveRows(big, true) + "</section></div>";
   }
-  function chart(box, moves, h) {
-    var B = buckets(moves, covered(data.wallets, sel, wal)), D = B.list, W = box.clientWidth, L = 56, R = 4, T = 10, F = 22, v = D.map(function (b) { return Math.max(0, x.conv(b.v)); }), hi = Math.max.apply(null, v.concat(1)), raw = hi / 3, p = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 5, 10].filter(function (k) { return k * p >= raw; })[0] * p;
+  // out: dinero enviado a otro país. Va en una barra al lado, no encima, porque no es gasto.
+  function chart(box, moves, h, out) {
+    var B = buckets(moves, covered(data.wallets, sel, wal)), D = B.list, W = box.clientWidth, L = 56, R = 4, T = 10, F = 22, v = D.map(function (b) { return Math.max(0, x.conv(b.v)); }), O = buckets(out || [], covered(data.wallets, sel, wal)).list, o = O.map(function (b) { return Math.max(0, x.conv(b.v)); }), any = o.some(function (q) { return q > 0; }), hi = Math.max.apply(null, v.concat(o, 1)), raw = hi / 3, p = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 5, 10].filter(function (k) { return k * p >= raw; })[0] * p;
     hi = Math.ceil(hi / st) * st; var bw = (W - L - R) / D.length, w = Math.max(2, Math.min(28, bw * 0.65)), Y = function (q) { return T + (h - T - F) * (1 - q / hi); }, every = Math.ceil((B.daily ? 48 : 40) / bw), s = "";
     var name = function (k, long) { return B.daily ? dfmt(k, long ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short" }) : dfmt(k + "-01", long || D.length > 12 ? { month: "short", year: "2-digit" } : { month: "short" }); };
     for (var g = 0; g <= hi + st / 2; g += st) s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(g) + '" y2="' + Y(g) + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (Y(g) + 4) + '" text-anchor="end">' + x.nf(g, st < 1 ? 1 : 0) + "</text>";
     D.forEach(function (b, i) {
       var cx = L + bw * (i + 0.5), y = Y(v[i]), H = Y(0) - y, r = Math.min(4, H, w / 2);
       if (H > 0) s += '<path d="M' + (cx - w / 2) + " " + Y(0) + "V" + (y + r) + "q0 " + -r + " " + r + " " + -r + "h" + (w - 2 * r) + "q" + r + " 0 " + r + " " + r + "V" + Y(0) + 'Z" fill="var(--s1)"/>';
+      if (o[i] > 0) s += '<rect x="' + (cx + w / 2 + 2) + '" y="' + Y(o[i]) + '" width="' + Math.max(3, Math.min(10, (bw - w) / 2)) + '" height="' + (Y(0) - Y(o[i])) + '" rx="2" fill="var(--s5)"/>';
       if (i % every === 0) s += '<text x="' + cx + '" y="' + (h - 5) + '" text-anchor="middle">' + name(b.k) + "</text>";
     });
-    box.innerHTML = '<svg width="' + W + '" height="' + h + '" viewBox="0 0 ' + W + " " + h + '" role="img" aria-label="Gasto por ' + (B.daily ? "día" : "mes") + '">' + s + "</svg>";
+    box.innerHTML = '<svg width="' + W + '" height="' + h + '" viewBox="0 0 ' + W + " " + h + '" role="img" aria-label="Gasto por ' + (B.daily ? "día" : "mes") + '">' + s + "</svg>" + (any ? '<div class="legend"><span><i style="background:var(--s1)"></i>Gasto</span><span><i style="background:var(--s5)"></i>Enviado a otro país, no es gasto</span></div>' : "");
     var svg = box.querySelector("svg"), idx = function (fx) { return Math.floor((fx * W - L) / bw); };
-    x.tip(box, svg, function (fx) { var b = fx < 0 ? null : D[idx(fx)]; return b ? { x: (L + bw * (idx(fx) + 0.5)) / W, y: Math.max(0.35, Y(v[idx(fx)]) / h), html: name(b.k, true) + " <b>" + money(b.v) + "</b>" } : null; });
+    x.tip(box, svg, function (fx) { var b = fx < 0 ? null : D[idx(fx)]; return b ? { x: (L + bw * (idx(fx) + 0.5)) / W, y: Math.max(0.35, Y(Math.max(v[idx(fx)], o[idx(fx)])) / h), html: name(b.k, true) + " <b>" + money(b.v) + "</b>" + (o[idx(fx)] > 0 ? "<br>Enviado, no es gasto <b>" + money(O[idx(fx)].v) + "</b>" : "") } : null; });
     if (!B.daily) { svg.style.cursor = "pointer"; svg.addEventListener("click", function (e) { var r = svg.getBoundingClientRect(), b = D[idx((e.clientX - r.left) / r.width)]; if (b) pick(b.k); }); }
   }
   function charts() {
     if (!data || !root || !root.isConnected) return;
     var L = within(data.moves, sel, wal), a = root.querySelector('[data-chart="all"]'), c = root.querySelector('[data-chart="cat"]');
-    if (a) chart(a, L, 200);
+    if (a) chart(a, L, 200, within(data.aside, sel, wal).filter(function (m) { return m.to; }));
     if (c) chart(c, L.filter(function (m) { return norm(m.c) === open; }), 130);
   }
   function draw() {
@@ -149,5 +164,5 @@ window.Gastos = (function () {
       if (root.isConnected) draw();
     }).catch(function () { if (key !== version) return; key = null; error = "No se pudieron leer tus gastos. Recargá la página para probar de nuevo."; if (root.isConnected) draw(); });
   }
-  return { mount: mount, redraw: charts, calc: { range: range, within: within, byCategory: byCategory, covered: covered, buckets: buckets, total: total } };
+  return { mount: mount, redraw: charts, calc: { range: range, within: within, byCategory: byCategory, covered: covered, buckets: buckets, sent: sent, total: total } };
 })();

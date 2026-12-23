@@ -2,6 +2,7 @@ import { q, currentUser } from "./db";
 import { tradingState } from "./trading";
 import { KRAKEN_CONN, REGISTER_CONN } from "./accounts";
 import { spendingByCategory, registers } from "./moneylover";
+import { sentAbroad } from "./spending";
 import { planView, TX_AUD } from "./plan";
 import { roleOf } from "./plan-calc";
 import { refDay, revalue, type Close } from "./value";
@@ -123,8 +124,10 @@ export async function buildState() {
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
     registers: (await registers(uid)).map((r) => ({ n: r.name, count: r.n, from: r.desde, to: r.hasta, ago: rel(r.at, "") })),
     spending: await spendingByCategory(uid, TX_AUD),
+    sent: await sentAbroad(uid),
     flow: {
       m: months.map(mes),
+      ym: months,
       ingreso: months.map((m) => pick(m, (r) => r.kind === "income")),
       esencial: months.map((m) => pick(m, (r) => r.kind === "expense" && r.essential)),
       discrecional: months.map((m) => pick(m, (r) => r.kind === "expense" && !r.essential)),
