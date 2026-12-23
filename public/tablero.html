@@ -306,11 +306,14 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 .gdet{padding:10px 6px 14px}.gdet .scroll{max-height:320px;overflow:auto;margin-top:8px}
 .gmov td{padding:7px 8px}.gmov td:first-child{width:1%;white-space:nowrap;color:var(--muted);font-size:12.5px;padding-left:0}.gmov td:last-child{white-space:nowrap;padding-right:0}
 .dash .d4 details .scroll{max-height:210px;overflow:auto}
+.sent{display:flex;gap:10px;align-items:baseline;margin:0 0 16px;font-size:14px;color:var(--muted)}.dash p.sent{margin:10px 0 0;font-size:13px}
+.sent b{color:var(--ink);font-weight:600}.sent i{flex:none;width:10px;height:10px;border-radius:3px;background:var(--s5)}.sent a{color:var(--accent)}
+.dash .gsent{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px 28px;align-items:start}.gsent .mid{margin:2px 0 6px}
 .dash p.gmore{margin-top:12px}.dash p.gwhy{margin-top:12px;justify-content:space-between}
 .cta{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
 .cta p{max-width:70ch}.cta .btn{text-decoration:none}
 @media (max-width:1180px){.dash{grid-auto-flow:dense}.d4,.d8{grid-column:span 6}.hero,.dash .d8:not(.hero){grid-column:1/-1}}
-@media (max-width:720px){.gcat button[data-cat]{grid-template-columns:minmax(0,1fr) auto 52px;gap:4px 10px}.gcat button .gt{grid-row:2;grid-column:1/-1}.d4,.d6,.d8{grid-column:1/-1}.dash .extra{grid-template-columns:1fr;gap:8px}}
+@media (max-width:720px){.dash .gsent{grid-template-columns:minmax(0,1fr)}.gcat button[data-cat]{grid-template-columns:minmax(0,1fr) auto 52px;gap:4px 10px}.gcat button .gt{grid-row:2;grid-column:1/-1}.d4,.d6,.d8{grid-column:1/-1}.dash .extra{grid-template-columns:1fr;gap:8px}}
 /* subsecciones */
 .subnav{display:flex;gap:2px;margin:-4px 0 16px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .subnav[hidden]{display:none}
@@ -399,7 +402,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 (function(){
 "use strict";
 /* ---------- datos: llegan de /api/state ---------- */
-var FX,ZONES,ACCOUNTS,LIABS,NW_HIST,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},PANEL={},USER={},SPENDING=null,REGISTERS=[],deferred=false;
+var FX,ZONES,ACCOUNTS,LIABS,NW_HIST,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},PANEL={},USER={},SPENDING=null,SENT=[],REGISTERS=[],deferred=false;
 var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait:["Esperando datos","warn","◌"],appr:["Pendiente de aprobación","warn","▲"],done:["Completado","good","✓"],err:["Con error","crit","✕"],off:["En pausa","idle","Ⅱ"],idea:["Conceptual","idle","·"]};
 
 /* ---------- estado ---------- */
@@ -472,7 +475,7 @@ function lastFlow(){var n=FLOW.m.length-1;if(n<0)return null;var o={m:FLOW.m[n],
 function freeCash(){return sum(ACCOUNTS.filter(function(x){return (x.cls==="Efectivo"||x.cls==="Stablecoins")&&x.role!=="tax";}),function(x){return x.aud;});}
 function emptyBox(t){return '<div class="empty">'+t+'</div>';}
 var V={};
-V.inicio=function(){return Inicio.html({panel:PANEL,plan:PLAN,accounts:ACCOUNTS,zones:ZONES,fx:FX,agents:AGENTS,tasks:TASKS,flow:FLOW,spending:SPENDING,assets:assets(),liabs:liabs(),base:state.base,
+V.inicio=function(){return Inicio.html({panel:PANEL,plan:PLAN,accounts:ACCOUNTS,zones:ZONES,fx:FX,agents:AGENTS,tasks:TASKS,flow:FLOW,spending:SPENDING,sentNote:sentNote,assets:assets(),liabs:liabs(),base:state.base,
   money:money,conv:conv,pct:pct,esc:esc,sum:sum,pill:pill,quality:quality,ageText:ageText,clock:clock,monthName:monthName,empty:emptyBox,tip:attachTip,
   nf:function(v,d){return new Intl.NumberFormat("es-AR",{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);}});};
 V.inicio.after=function(){if(ACCOUNTS.length)Inicio.draw();};
@@ -582,6 +585,15 @@ function mlSend(file,save){
     render();if(save&&r.ok)load();});})
   .catch(function(){state.ml={msg:"No se pudo conectar. Elegí el archivo de nuevo."};render();});
 }
+// Aviso de dinero enviado a otro país en esos meses (AAAA-MM). No es gasto; sin el detalle cargado, queda dentro del ahorro.
+function sentNote(yms){
+  return SENT.map(function(s){
+    var L=s.moves.filter(function(m){return yms.indexOf(m.m)>=0;});if(!L.length)return "";
+    var ms=L.map(function(m){return m.m;}).filter(function(m,i,a){return a.indexOf(m)===i;}).map(function(m){return monthName(m).split(" ")[0].toLowerCase();}),last=ms.pop();
+    return '<p class="sent"><i></i><span><b>'+money(sum(L,function(m){return m.v;}))+' salieron para el viaje a '+esc(s.to)+'</b>, en '+esc(ms.length?ms.join(", ")+" y "+last:last)+'. No cuentan como gasto. '+
+      (s.detail>0.5?'Del detalle en '+esc(s.cur)+' ya hay '+money(s.detail)+' cargados, y esos sí cuentan.':'Hasta que cargues el detalle en '+esc(s.cur)+', ese dinero aparece como si lo hubieras ahorrado.')+' <a href="#gastos">Ver los envíos</a></span></p>';
+  }).join("");
+}
 function spendPanel(){
   var S=SPENDING;if(!S||!S.rows.length)return "";
   var tot=sum(S.rows,function(r){return r.total;});
@@ -599,7 +611,7 @@ V.caja=function(){
   '<div class="tile"><div class="k">Gasto total</div><div class="v">'+money(e+d)+'</div><div class="d">'+(i?pct((e+d)/i)+' del ingreso':'')+'</div></div>'+
   '<div class="tile"><div class="k">Reserva fiscal apartada</div><div class="v">'+money(f)+'</div><div class="d">'+(i?pct(f/i)+' de lo cobrado':'')+'</div></div>'+
   '<div class="tile"><div class="k">Ahorro</div><div class="v">'+money(s)+'</div><div class="d">'+(i?pct(s/i)+' del ingreso':'')+'</div></div></div>'+
-  '<div class="grid g-2"><section class="panel"><h2>Destino del ingreso</h2><p class="sub">Cada barra suma el ingreso del mes, en '+state.base+'.</p><div class="chart" id="c-flow"></div></section>'+
+  sentNote(FLOW.ym)+'<div class="grid g-2"><section class="panel"><h2>Destino del ingreso</h2><p class="sub">Cada barra suma el ingreso del mes, en '+state.base+'.</p><div class="chart" id="c-flow"></div></section>'+
   '<section class="panel"><h2>Previsión de liquidez a 90 días</h2><p class="sub">Efectivo libre proyectado con el ahorro promedio de '+k+(k===1?' mes':' meses')+'.</p>'+
    [["Hoy",0],["En 30 días",1],["En 60 días",2],["En 90 días",3]].map(function(x){return '<div class="limit"><span>'+x[0]+'</span><span class="num">'+money(fc+x[1]*avg)+'</span></div>';}).join("")+
    '</section></div>'+spendPanel()+mlPanel();
@@ -1054,7 +1066,7 @@ setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(e
 var lastJson="";
 function apply(d,json){
   var first=!lastJson;lastJson=json;
-  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;NW_HIST=d.nwHist;FLOW=d.flow;SPENDING=d.spending;REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;PANEL=d.panel;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
+  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;NW_HIST=d.nwHist;FLOW=d.flow;SPENDING=d.spending;SENT=d.sent||[];REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;PANEL=d.panel;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
   if(AGENTS&&AGENTS.length===d.agents.length){d.agents.forEach(function(a,i){Object.assign(AGENTS[i],a);});}else{AGENTS=d.agents;}
   state.paused=d.paused;if(first){var sb=null;try{sb=localStorage.getItem("mer_base");}catch(e){}state.base=FX[sb]?sb:FX[d.base]?d.base:"AUD";}
   document.getElementById("demoBadge").hidden=!USER.demo;

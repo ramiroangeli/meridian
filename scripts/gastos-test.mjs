@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 const ctx = { window: {} };
 vm.runInNewContext(readFileSync(new URL("../public/gastos.js", import.meta.url), "utf8"), ctx);
-const { range, within, byCategory, covered, buckets, total } = ctx.window.Gastos.calc;
+const { range, within, byCategory, covered, buckets, sent, total } = ctx.window.Gastos.calc;
 let fails = 0;
 const check = (n, c, x = "") => { console.log((c ? "ok   " : "FALLA") + " " + n + (x ? "  " + x : "")); if (!c) fails++; };
 const r = (k, today = "2026-03-10") => { const o = range(k, today, "2025-06-05"); return o.from + " " + o.to; };
@@ -27,4 +27,6 @@ check("reconoce la parte con datos", cov("2025-01-01", "2026-12-31", -1) === "20
 const b = buckets(M, { from: "2025-12-31", to: "2026-03-10" }), d = buckets(M, { from: "2026-02-01", to: "2026-02-28" });
 check("por mes cruza el año y no pierde nada", !b.daily && b.list.map((x) => x.k + ":" + x.v).join() === "2025-12:40,2026-01:50,2026-02:110,2026-03:-15");
 check("por día en períodos cortos", d.daily && d.list.length === 28 && d.list[27].v === 100);
+const S = sent([{ ...m("2026-02-01", "Traspaso propio", 100), to: "Argentina" }, { ...m("2026-02-09", "Traspaso propio", 50), to: "Argentina" }, m("2026-02-09", "Compra de vehículo", 900)]);
+check("junta los envíos a otro país y deja afuera lo demás", S.length === 1 && S[0].to === "Argentina" && S[0].v === 150 && S[0].moves.length === 2);
 process.exit(fails ? 1 : 0);

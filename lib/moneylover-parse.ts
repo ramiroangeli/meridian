@@ -40,6 +40,13 @@ export function classify(category: string, note: string, amount: number, aud = a
   return { kind: amount > 0 ? "income" : "expense", reason: "" };
 }
 
+// A qué país fue un traspaso, según la nota, y en qué moneda se gasta allá. El traspaso no es gasto: el gasto es el detalle en esa moneda.
+export const DESTINATIONS = [
+  { to: "Argentina", cur: "ARS", re: /\b(arg|argentina)\b/i },
+  { to: "Paraguay", cur: "PYG", re: /\b(py|paraguay)\b/i },
+];
+export const destination = (note: string) => DESTINATIONS.find((d) => d.re.test(note))?.to ?? null;
+
 // rates: cuántos AUD vale una unidad de cada moneda.
 export function parseMoneyLover(bytes: Uint8Array, rates: Record<string, number> = {}): { wallets: Record<string, Move[]>; total: number } {
   const all = rows(decode(bytes)), head = (all.shift() || []).map((h) => h.trim().toLowerCase());

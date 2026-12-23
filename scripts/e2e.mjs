@@ -375,6 +375,15 @@ if (process.env.E2E_RESET === "1") {
   check("después de la primera, opera solo", !eth.err && eth.data.estado === "ejecutada", eth.text.slice(0, 90));
   check("subir el stop", !(await call("update_stop", { asset: "BTC", stop_loss: 133000 })).err && Object.values(ORDERS).filter((o) => o.ordertype === "stop-loss" && o.pair === "XBTAUD" && o.status === "open").length === 1);
   check("stop sobre el precio se rechaza", (await call("update_stop", { asset: "BTC", stop_loss: 150000 })).err);
+  // ---------- dinero enviado a Argentina: no se cuenta dos veces al cargar el detalle en pesos ----------
+  const spent = (x) => x.panel.spendMonths.filter((r) => r.k === "expense").reduce((t, r) => t - r.v, 0), g0 = spent(await state());
+  await ml([`1\t06/${prev}\tOtros gastos\t-1000\tAUD\tTransferencia para usar en ARG\tOrigen`], true);
+  const g1 = await state(), ar = g1.sent.find((x) => x.to === "Argentina");
+  check("el envío a Argentina se muestra y no es gasto", near(spent(g1), g0) && near(ar.moves[0].v, 1000));
+  await ml([`1\t07/${prev}\tRestaurantes\t-9750\tARS\tCena\tDestino`], true);
+  const g2 = await state(), a2 = g2.sent.find((x) => x.to === "Argentina");
+  check("el detalle en pesos cuenta una sola vez", near(spent(g2) - g0, 10) && near(a2.detail - ar.detail, 10) && near(a2.moves[0].v, 1000));
+
   if (process.env.E2E_HOLD) { // permite capturar el tablero con posiciones abiertas
     const fs = await import("node:fs"); fs.writeFileSync(process.env.E2E_HOLD, "1");
     while (fs.existsSync(process.env.E2E_HOLD)) await new Promise((ok) => setTimeout(ok, 300));
