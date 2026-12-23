@@ -19,8 +19,10 @@ button,select{font:inherit;color:inherit}
 .rail{background:var(--surface);border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{font-family:var(--display);font-weight:700;font-size:25px;letter-spacing:-.02em;padding:0 8px;line-height:1}
 .brand small{display:block;font-family:var(--body);font-weight:400;font-size:12px;color:var(--muted);letter-spacing:0;margin-top:6px}
-.nav{display:flex;flex-direction:column;gap:2px}
-.nav a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:500}
+.nav{display:flex;flex-direction:column;gap:11px}
+.nav-g{display:flex;flex-direction:column;gap:2px}
+.nav-h{padding:0 10px 3px;font-size:12px;font-weight:600;color:var(--muted)}
+.nav a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6.5px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:500}
 .nav a:hover{background:var(--surface-2)}
 .nav a[aria-current="page"]{background:var(--accent);color:var(--accent-ink)}
 .nav .count{font-family:var(--mono);font-size:12px;background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:0 7px}
@@ -178,7 +180,10 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
   .app{grid-template-columns:1fr}
   .rail{position:sticky;top:0;z-index:5;height:auto;flex-direction:row;align-items:center;padding:8px 12px;gap:12px;border-right:0;border-bottom:1px solid var(--line)}
   .brand{font-size:19px;padding:0} .brand small,.rail-foot{display:none}
-  .nav{flex-direction:row;overflow-x:auto;gap:4px;flex:1;scrollbar-width:none}
+  .nav{flex-direction:row;overflow-x:auto;gap:8px;flex:1;scrollbar-width:none}
+  .nav-g{flex-direction:row;align-items:center;gap:4px;flex:none}
+  .nav-g+.nav-g{border-left:1px solid var(--line);padding-left:8px}
+  .nav-h{padding:0 2px;white-space:nowrap}
   .nav a{white-space:nowrap;padding:6px 9px;font-size:14px}
   .main{padding:14px 16px 40px}
   .top h1{font-size:24px}
@@ -404,7 +409,14 @@ var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait
 
 /* ---------- estado ---------- */
 var state={base:"AUD",paused:false,agent:"E",entOpen:{}};
-var VIEWS=[["inicio","Inicio"],["gastos","Gastos"],["cuentas","Cuentas"],["plan","Plan"],["caja","Caja"],["cartera","Cartera"],["trading","Trading"],["agentes","Agentes"],["decisiones","Decisiones"],["fiscal","Fiscal"],["conexiones","Conexiones"],["sistema","Sistema"]];
+// Menú lateral por secciones: [título, pantallas]. "En desarrollo" va siempre al final; cuando una pantalla queda lista, se pasa a la sección que le toca.
+var MENU=[
+  ["",[["inicio","Inicio"],["agentes","Agentes"]]],
+  ["Mi dinero",[["cuentas","Cuentas"],["gastos","Gastos"],["caja","Caja"],["cartera","Cartera"],["plan","Plan"]]],
+  ["Registro",[["decisiones","Decisiones"],["conexiones","Conexiones"],["sistema","Sistema"]]],
+  ["En desarrollo",[["fiscal","Fiscal"],["trading","Trading"]]]
+];
+var VIEWS=MENU.reduce(function(l,g){return l.concat(g[1]);},[]);
 
 // Subsecciones: una entrada del menú con varias pantallas. La primera es la que abre el menú; cada una tiene su V[id] y su #id.
 var SUBS={agentes:[["agentes","Equipo"],["chat","Chat"],["sala","Oficina 3D"],["tareas","Tareas"]]};
@@ -941,7 +953,8 @@ function current(){var h=(location.hash||"").replace("#","");return V[h]?h:"inic
 // Menú, subsecciones y estado de pausa: todo lo que rodea a la pantalla.
 function frame(){
   var v=current(),sec=section(v),p=pending().length,nt=activeTasks().length;
-  document.getElementById("nav").innerHTML=VIEWS.map(function(x){return '<a href="#'+x[0]+'"'+(x[0]===sec?' aria-current="page"':'')+'>'+x[1]+(x[0]==="decisiones"&&p?'<span class="count">'+p+'</span>':'')+(x[0]==="agentes"&&nt?'<span class="count tc" title="Tareas abiertas">'+nt+'</span>':'')+'</a>';}).join("");
+  var link=function(x){return '<a href="#'+x[0]+'"'+(x[0]===sec?' aria-current="page"':'')+'>'+x[1]+(x[0]==="decisiones"&&p?'<span class="count">'+p+'</span>':'')+(x[0]==="agentes"&&nt?'<span class="count tc" title="Tareas abiertas">'+nt+'</span>':'')+'</a>';};
+  document.getElementById("nav").innerHTML=MENU.map(function(g,i){return '<div class="nav-g" role="group"'+(g[0]?' aria-labelledby="nav-h'+i+'"><span class="nav-h" id="nav-h'+i+'">'+g[0]+'</span>':' aria-label="Principal">')+g[1].map(link).join("")+'</div>';}).join("");
   document.getElementById("title").textContent=VIEWS.filter(function(x){return x[0]===sec;})[0][1];
   var sn=document.getElementById("subnav");sn.hidden=!SUBS[sec];sn.setAttribute("aria-label","Subsecciones de "+document.getElementById("title").textContent);
   sn.innerHTML=(SUBS[sec]||[]).map(function(s){return '<a href="#'+s[0]+'"'+(s[0]===v?' aria-current="page"':'')+'>'+s[1]+(s[0]==="tareas"&&nt?'<span class="count">'+nt+'</span>':'')+'</a>';}).join("");
