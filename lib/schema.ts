@@ -119,6 +119,10 @@ export const SCHEMA: string[] = [
      day date not null,
      aud numeric not null,
      primary key (asset, day))`,
+  // Precios de cierre de ETF y acciones, en la moneda en que cotizan.
+  `create table if not exists security_closes (
+     symbol text not null, day date not null, price numeric not null,
+     primary key (symbol, day))`,
   `alter table net_worth_history alter column contributions drop not null`,
   `create table if not exists trading_mandates (
      id uuid primary key default gen_random_uuid(),
@@ -185,4 +189,4 @@ export const SCHEMA: string[] = [
      primary key (user_id, month))`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings"];
+export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes"];

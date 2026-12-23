@@ -8,7 +8,7 @@ export const ROLE_NAMES: Record<AnyRole, string> = {
   daily: "Gasto diario", tax: "Impuestos", emergency: "Reserva de emergencia", goal: "Meta con fecha", invest: "Invertible", asset: "Otros bienes", none: "Sin asignar",
 };
 
-export type PlanPosition = { name: string; amount: number };
+export type PlanPosition = { name: string; amount: number; symbol?: string };
 export type PlanAccount = { name: string; purpose: string; cls: string; role: string | null; aud: number; positions: PlanPosition[] };
 export type SavingRow = { month: string; amount: number; source: "a mano" | "movimientos" };
 export type SavingGoal = { amount: number; from: string; to: string };

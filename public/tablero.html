@@ -247,8 +247,15 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 .seg{display:flex;gap:2px;height:28px;margin-bottom:12px}
 .seg span{border-radius:4px;color:#fff;font-size:12px;font-weight:600;line-height:28px;padding-left:8px;min-width:3px;overflow:visible;white-space:nowrap}
 .seg span:empty{padding:0}
-.rows>div{display:grid;grid-template-columns:minmax(0,1fr) auto 56px;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
-.rows>div:first-child{border-top:0}
+.rows>div,.rows summary{display:grid;grid-template-columns:minmax(0,1fr) auto 56px;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.rows>div:first-child,.rows>details:first-child>summary{border-top:0}
+.dash .rows details{margin:0;padding:0;font-size:14px}
+.rows summary{color:inherit;font-weight:400;list-style:none}.rows summary::-webkit-details-marker{display:none}
+.rows .nm{font-weight:inherit}
+.rows summary .nm::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 2px 9px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.rows details[open]>summary .nm::after{transform:rotate(-135deg);margin-bottom:-1px}
+.rows summary:hover .nm{color:var(--accent)}
+.rows .sub-rows{padding:0 0 8px 18px}.rows .sub-rows>div{display:grid;grid-template-columns:minmax(0,1fr) auto 56px;gap:10px;padding:5px 0;font-size:13.5px}
 .rows .m{color:var(--muted);text-align:right}
 .rows i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}
 .rows.ag>div{grid-template-columns:minmax(0,1fr) auto}
@@ -758,7 +765,7 @@ function shareTable(head,rows){
   return '<div class="scroll"><table class="shares"><tr><th>'+head+'</th><th class="wd"></th><th class="r">Parte</th><th class="r">En '+state.base+'</th></tr>'+rows.map(function(r){return '<tr><td>'+esc(r.name)+(r.sub?'<br><span class="sub">'+esc(r.sub)+'</span>':'')+'</td><td class="wd"><div class="bar-track"><div class="bar-fill" style="width:'+(Math.max(0,r.aud)/max*100).toFixed(1)+'%"></div></div></td><td class="r num">'+pct(r.share)+'</td><td class="r num nw">'+money(r.aud)+'</td></tr>';}).join("")+'</table></div>';
 }
 function posForm(a){
-  var rows=state.posdraft||(state.posdraft=(a.pos.length?a.pos:[{name:"",amount:""}]).map(function(p){return {name:p.name,amount:p.amount};}));
+  var rows=state.posdraft||(state.posdraft=(a.posIn.length?a.posIn:[{name:"",amount:""}]).map(function(p){return {name:p.name,amount:p.amount};}));
   return '<form id="posForm" class="tform" data-id="'+a.id+'"><div class="wide"><p class="sub" style="margin:0 0 8px">Valor de cada posición en '+esc(a.cur)+'. El saldo de la cuenta se reparte en esa proporción.</p>'+
   rows.map(function(p,i){return '<div class="prow"><input data-pos="'+i+'" data-f="name" maxlength="60" required aria-label="Nombre de la posición '+(i+1)+'" placeholder="Nombre" value="'+esc(p.name)+'"><input data-pos="'+i+'" data-f="amount" type="number" min="0" step="any" required aria-label="Valor de la posición '+(i+1)+'" placeholder="'+esc(a.cur)+'" value="'+esc(p.amount)+'"><button type="button" class="btn small" data-posdel="'+i+'" aria-label="Quitar la posición '+(i+1)+'">Quitar</button></div>';}).join("")+
   '<button type="button" class="btn small" data-posadd>Agregar posición</button></div><div class="wide tform-acts"><button class="btn primary" type="submit">Guardar posiciones</button><button type="button" class="btn" data-posclose>Cerrar</button><span id="ps-msg" role="status"></span></div></form>';

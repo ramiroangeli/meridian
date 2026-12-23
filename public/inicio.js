@@ -9,7 +9,7 @@ window.Inicio = (function () {
     ["Vehículos y otros", "var(--s5)", null]];
   var KNOWN = [].concat.apply([], GROUPS.map(function (G) { return G[2] || []; }));
   function inGroup(G, cls) { return G[2] ? G[2].indexOf(cls) >= 0 : KNOWN.indexOf(cls) < 0; }
-  var x, accOpen = false, win = 0; // win: 0 = 7 días, 1 = 30 días
+  var x, accOpen = false, open = {}, win = 0; // win: 0 = 7 días, 1 = 30 días
   var ts = function (d) { return Date.parse(d + "T00:00:00Z"); };
   function dfmt(d, o) { return new Intl.DateTimeFormat("es-AR", Object.assign({ timeZone: "UTC" }, o)).format(new Date(typeof d === "number" ? d : ts(d))); }
   var dShort = function (d) { return dfmt(d, { day: "numeric", month: "short" }); };
@@ -24,15 +24,39 @@ window.Inicio = (function () {
 
   /* ---------- bloques ---------- */
   function hero() {
-    var tot = x.assets, g = GROUPS.map(function (G) { return { n: G[0], c: G[1], v: x.sum(x.accounts.filter(function (a) { return inGroup(G, a.cls); }), function (a) { return a.aud; }) }; }).filter(function (i) { return i.v >= 0.5; });
+    var tot = x.assets, g = GROUPS.map(function (G) { var A = x.accounts.filter(function (a) { return inGroup(G, a.cls); }); return { n: G[0], c: G[1], a: A, v: x.sum(A, function (a) { return a.aud; }) }; }).filter(function (i) { return i.v >= 0.5; });
     var other = ["AUD", "USD", "EUR"].filter(function (c) { return c !== x.base && x.fx[c]; }), rate = other.map(function (c) { return x.nf(x.fx[c] / x.fx[x.base], 4) + " " + c; }).join(" y ");
     return '<section class="panel d8 hero"><p class="k">Todo lo que tenés' + (x.liabs > 0 ? ", sin descontar " + x.money(x.liabs) + " de compromisos" : "") + '</p><div class="tots"><p class="big">' + x.money(tot) + "</p><p>" + other.map(function (c) { return '<button type="button" data-base="' + c + '" title="Ver todo en ' + c + '">' + c + " " + x.nf(tot * x.fx[c], 0) + "</button>"; }).join("") + '</p></div><p class="sub">' + (rate ? "1 " + x.base + " = " + rate + ", último cambio leído." : "") + "</p>" +
-      '<div class="seg" role="img" aria-label="' + g.map(function (i) { return i.n + " " + x.pct(i.v / tot); }).join(", ") + '">' + g.map(function (i) { var s = i.v / tot; return '<span style="flex:' + s + " 1 0;background:" + i.c + '" title="' + i.n + ": " + x.money(i.v) + '">' + (s > 0.08 ? x.nf(s * 100, 0) + "%" : "") + "</span>"; }).join("") + '</div><div class="rows">' + g.map(function (i) { return '<div><span><i style="background:' + i.c + '"></i>' + i.n + '</span><span class="num">' + x.money(i.v) + '</span><span class="num m">' + x.pct(i.v / tot) + "</span></div>"; }).join("") + "</div></section>";
+      '<div class="seg" role="img" aria-label="' + g.map(function (i) { return i.n + " " + x.pct(i.v / tot); }).join(", ") + '">' + g.map(function (i) { var s = i.v / tot; return '<span style="flex:' + s + " 1 0;background:" + i.c + '" title="' + i.n + ": " + x.money(i.v) + '">' + (s > 0.08 ? x.nf(s * 100, 0) + "%" : "") + "</span>"; }).join("") + '</div><div class="rows">' + g.map(function (i) { return row("t:" + i.n, '<i style="background:' + i.c + '"></i><b class="nm">' + i.n + "</b>", i.v, i.a, tot); }).join("") + "</div></section>";
+  }
+  var kindOf = function (cls) { return cls === "ETF renta variable" ? "ETF" : cls === "Otros bienes" ? "Bien" : cls; };
+  var ago = function (min) { return new Date(Date.now() - min * 6e4).toISOString().slice(0, 10); };
+  // De cuándo es el valor de una cuenta: el del precio usado o, si no hay, el de la carga.
+  function when(a) {
+    if (KNOWN.indexOf(a.cls) < 0) return "Valor estimado";
+    if (!a.manual) return "Kraken, " + x.ageText(a.age);
+    if (a.age > 1e5) return x.ageText(a.age);
+    if (a.val.k === "live") return "Precio " + (a.val.at === x.panel.today ? "de hoy" : "del " + dShort(a.val.at)) + ", cantidad del " + dShort(ago(a.age));
+    if (a.val.k === "close") return "Cierre del " + dShort(a.val.at);
+    return "Cargado el " + dShort(ago(a.age));
+  }
+  // Una línea con su total. Con más de una cuenta adentro, se abre y muestra las partes que lo suman.
+  function row(key, label, v, accs, tot) {
+    var nums = '<span class="num">' + x.money(v) + '</span><span class="num m">' + x.pct(v / (tot || 1)) + "</span>", L = accs.filter(function (a) { return a.aud >= 0.5; }).sort(function (a, b) { return b.aud - a.aud; });
+    if (L.length < 2) return "<div><span>" + label + "</span>" + nums + "</div>";
+    return '<details data-row="' + x.esc(key) + '"' + (open[key] ? " open" : "") + "><summary><span>" + label + "</span>" + nums + '</summary><div class="sub-rows">' + L.map(function (a) {
+      var part = a.n.split(":"), name = key[0] === "t" ? a.n : (part[1] || a.n).trim(), kind = kindOf(a.cls);
+      return "<div><span>" + x.esc(name.charAt(0).toUpperCase() + name.slice(1)) + "<small>" + (key[0] === "t" || name.toLowerCase() === kind.toLowerCase() ? "" : x.esc(kind) + ". ") + when(a) + '</small></span><span class="num">' + x.money(a.aud) + '</span><span class="num m">' + x.pct(a.aud / v) + "</span></div>";
+    }).join("") + "</div></details>";
   }
   function places() {
-    var g = {}; x.accounts.forEach(function (a) { var k = a.n.split(":")[0]; g[k] = g[k] || { n: k, age: 0, auto: !a.manual, est: KNOWN.indexOf(a.cls) < 0, aud: 0 }; g[k].age = Math.max(g[k].age, a.age); g[k].aud += a.aud; });
+    var g = {}; x.accounts.forEach(function (a) { var k = a.n.split(":")[0]; (g[k] = g[k] || { n: k, aud: 0, a: [] }).a.push(a); g[k].aud += a.aud; });
     var R = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.aud - a.aud; });
-    return panel(4, "Dónde lo tenés", "", '<div class="rows pl">' + R.map(function (r) { var q = x.quality(r.age); return "<div><span>" + x.esc(r.n) + "<small>" + (r.est ? "Valor estimado" : (r.auto ? "Automático, " : "A mano, ") + x.ageText(r.age) + (q[1] === "good" || q[1] === "idle" ? "" : " ▲")) + '</small></span><span class="num">' + x.money(r.aud) + '</span><span class="num m">' + x.pct(r.aud / (x.assets || 1)) + "</span></div>"; }).join("") + '</div><p class="sub foot"><a href="#cuentas">Actualizar saldos</a></p>');
+    return panel(4, "Dónde lo tenés", "Tocá un lugar para ver qué hay adentro.", '<div class="rows pl">' + R.map(function (r) {
+      var L = r.a.filter(function (a) { return a.aud >= 0.5; }), kinds = []; L.forEach(function (a) { var k = kindOf(a.cls); if (kinds.indexOf(k) < 0) kinds.push(k); });
+      var old = r.a.some(function (a) { return a.manual && !a.val.k && KNOWN.indexOf(a.cls) >= 0 && x.quality(a.age)[1] !== "good" && x.quality(a.age)[1] !== "idle"; });
+      return row("p:" + r.n, '<b class="nm">' + x.esc(r.n) + "</b><small>" + (kinds.length > 1 ? x.esc(kinds.map(function (k, i) { return i && k !== "ETF" && k !== "Bitcoin" ? k.toLowerCase() : k; }).join(", ").replace(/, ([^,]*)$/, " y $1")) : when(L[0] || r.a[0])) + (old ? " ▲" : "") + "</small>", r.aud, r.a, x.assets);
+    }).join("") + '</div><p class="sub foot"><a href="#cuentas">Actualizar saldos</a></p>');
   }
   function byMonth() {
     var M = x.panel.monthly, now = x.panel.today.slice(0, 7), full = M.covered.filter(function (c) { return c >= 0.8; }).length;
@@ -62,10 +86,14 @@ window.Inicio = (function () {
       return "<tr><th>" + z.name + '<small data-tz="' + z.tz + '">' + x.clock(z.tz) + "</small></th>" + C.map(function (c) { var v = m[z.id][c] || 0; return v ? '<td style="--a:' + (12 + 68 * v / top).toFixed(0) + '%" title="' + z.name + ", " + c + ": " + x.money(v) + '">' + (v / tot < 0.01 ? "&lt;1" : x.nf(v / tot * 100, 0)) + "</td>" : '<td class="no">·</td>'; }).join("") + "</tr>"; }).join("") +
       "<tr class=\"tot\"><th>Total</th>" + C.map(function (c) { return "<td>" + (cols[c] / tot < 0.01 ? "&lt;1" : x.nf(cols[c] / tot * 100, 0)) + "</td>"; }).join("") + "</tr></table></div>");
   }
+  function holdWhen() {
+    var t = []; x.accounts.forEach(function (a) { if (inGroup(GROUPS[1], a.cls) && a.aud >= 0.5 && t.indexOf(when(a)) < 0) t.push(when(a)); });
+    return t.length === 1 ? t[0] + "." : t.length ? "Los precios son de fechas distintas." : "";
+  }
   function holdings() {
     var L = [], miss = 0; x.accounts.forEach(function (a) { if (["ETF renta variable", "Acciones", "Renta fija"].indexOf(a.cls) < 0 || a.aud < 0.5) return; var t = x.sum(a.pos, function (p) { return p.amount; }); if (!t) { miss += a.aud; return; } a.pos.forEach(function (p) { L.push({ n: p.name, v: a.aud * p.amount / t }); }); });
     var tot = x.sum(L, function (i) { return i.v; }); L.sort(function (a, b) { return b.v - a.v; });
-    return panel(4, "Tus ETF y acciones", tot ? "Cuánto pesa cada uno sobre " + x.money(tot) + "." : "", (tot ? '<div class="bul">' + L.slice(0, 7).map(function (i) { return '<div><p><span>' + x.esc(i.n) + '</span><span class="num">' + x.pct(i.v / tot) + '</span></p><div class="gt"><i style="width:' + (i.v / L[0].v * 100).toFixed(1) + '%"></i></div><small>' + x.money(i.v) + "</small></div>"; }).join("") + "</div>" : x.empty('Detallá tus posiciones en <a href="#plan">Plan</a>.')) + (miss ? '<p class="sub">' + x.money(miss) + " sin detallar.</p>" : ""));
+    return panel(4, "Tus ETF y acciones", tot ? "Cuánto pesa cada uno sobre " + x.money(tot) + ". " + holdWhen() : "", (tot ? '<div class="bul">' + L.slice(0, 7).map(function (i) { return '<div><p><span>' + x.esc(i.n) + '</span><span class="num">' + x.pct(i.v / tot) + '</span></p><div class="gt"><i style="width:' + (i.v / L[0].v * 100).toFixed(1) + '%"></i></div><small>' + x.money(i.v) + "</small></div>"; }).join("") + "</div>" : x.empty('Detallá tus posiciones en <a href="#plan">Plan</a>.')) + (miss ? '<p class="sub">' + x.money(miss) + " sin detallar.</p>" : ""));
   }
   function change() {
     var c = x.panel.change[win], tabs = '<span class="tabs" role="group" aria-label="Período">' + [7, 30].map(function (n, i) { return '<button type="button" data-win="' + i + '" aria-pressed="' + (i === win) + '">' + n + " días</button>"; }).join("") + "</span>";
@@ -199,6 +227,7 @@ window.Inicio = (function () {
   function draw() {
     var f = { "ch-mes": mes, "ch-eff": eff, "ch-mon": mon, "ch-cal": cal }; Object.keys(f).forEach(function (id) { var b = document.getElementById(id); if (b) f[id](b); });
     document.querySelectorAll("[data-px]").forEach(px);
+    document.querySelectorAll("[data-row]").forEach(function (d) { d.addEventListener("toggle", function () { open[d.dataset.row] = d.open; }); });
     var ac = document.querySelector("details.acc"); if (ac) ac.addEventListener("toggle", function () { accOpen = ac.open; });
   }
   return { html: html, draw: draw, setWindow: function (i) { win = i; } };

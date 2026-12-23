@@ -70,7 +70,7 @@ export function registerTools(server: any) {
     inputSchema: z.object({}),
   }, async () => {
     const u = await currentUser();
-    return ok((await latestBalances(u.id)).map((a) => ({ cuenta: a.name, tipo: a.kind, pais: a.zone, moneda: a.currency, clase: a.asset_class, uso: a.purpose, destino: ROLE_NAMES[roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role })], conexion: a.connection, saldo_original: a.native_amount, saldo_en_base: a.base_amount, ultimo_dato: rel(a.as_of, "sin datos") })));
+    return ok((await latestBalances(u.id)).map((a) => ({ cuenta: a.name, tipo: a.kind, pais: a.zone, moneda: a.currency, clase: a.asset_class, uso: a.purpose, destino: ROLE_NAMES[roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role })], conexion: a.connection, saldo_original: a.native_amount, saldo_en_base: a.base_amount, ultimo_dato: rel(a.as_of, "sin datos"), ...(a.price_kind ? { saldo_cargado: a.loaded_native, precio: a.price_kind === "live" ? "última cotización de Kraken" : `cierre del ${a.price_at}` } : {}) })));
   });
 
   server.registerTool("list_transactions", {
@@ -372,7 +372,7 @@ export function registerPlanTools(server: any) {
     const u = await currentUser(), accs = await latestBalances(u.id), d = await panelView(u.id, accs), m = d.monthly;
     const fx = await q("select currency, per_base::float8 as r from fx_rates where user_id=$1 and currency in ('USD','EUR')", [u.id]);
     return ok({ total: d.total, cambio: Object.fromEntries(fx.map((f) => [f.currency, f.r])),
-      cuentas: accs.map((a) => ({ cuenta: a.name, clase: a.asset_class, pais: a.zone, moneda: a.currency, saldo: a.native_amount, aud: a.base_amount, dato_del: a.as_of })),
+      cuentas: accs.map((a) => ({ cuenta: a.name, clase: a.asset_class, pais: a.zone, moneda: a.currency, saldo: a.native_amount, aud: a.base_amount, dato_del: a.as_of, precio_del: a.price_at })),
       mes_a_mes: m.months.map((mes, i) => ({ mes, parte_cargada: m.covered[i], cuentas: Object.fromEntries(m.rows.filter((r) => r.v[i]).map((r) => [r.n, r.v[i]!.aud])) })),
       cambios: d.change.map((c) => ({ dias: c.days, desde: c.from, por_precio: c.price, por_movimientos: c.moves, parte_del_patrimonio_medida: c.covered, cuentas: c.rows })),
       gasto_por_mes_y_categoria: d.spendMonths.filter((r) => r.k === "expense").map((r) => ({ mes: r.m, categoria: r.c || "Sin categoría", esencial: r.e, monto: -r.v })),
@@ -388,7 +388,7 @@ export function registerPlanTools(server: any) {
     return ok({ total: c.total, efectivo: c.cash, invertido: c.invested, efectivo_para_invertir: c.ready, por_segmento: c.segments,
       por_destino: Object.fromEntries(Object.entries(c.by).map(([k, v]) => [ROLE_NAMES[k as keyof typeof ROLE_NAMES], v])),
       etf_y_acciones: c.holdings, ahorro_extra: p.extra, ahorro_por_mes: p.saving,
-      posiciones: accs.filter((a) => a.positions?.length).map((a) => ({ cuenta: a.name, moneda: a.currency, cargadas: a.positions_at, detalle: a.positions.map((x: any) => ({ nombre: x.name, valor: x.amount })) })) });
+      posiciones: accs.filter((a) => a.positions?.length).map((a) => ({ cuenta: a.name, moneda: a.currency, cargadas: a.positions_at, detalle: a.positions.map((x: any) => ({ nombre: x.name, valor: x.amount, simbolo: x.symbol })) })) });
   });
 
   server.registerTool("set_saving_goal", {
@@ -414,7 +414,7 @@ export function registerPlanTools(server: any) {
 
   server.registerTool("record_positions", {
     title: "Registrar posiciones de una cuenta",
-    description: `Reemplaza el detalle de posiciones de una cuenta de ETF, acciones o renta fija. Cada una con su nombre y su valor en la moneda de la cuenta. No cambia el saldo ni opera.`,
+    description: `Reemplaza el detalle de posiciones de una cuenta de ETF, acciones o renta fija. Cada una con su nombre, su valor en la moneda de la cuenta y, si se conoce, su símbolo de Alpha Vantage en una bolsa que cotice en esa misma moneda (por ejemplo MBG.DEX para Xetra, en euros). Si todas tienen símbolo, la cuenta se valúa sola al último cierre. No cambia el saldo cargado ni opera.`,
     inputSchema: z.object({ account: z.string().describe("Nombre exacto, como en list_accounts"), positions: positionsInput }),
   }, async (a: any) => {
     const u = await currentUser(), acc = await findAccount(u.id, a.account);
