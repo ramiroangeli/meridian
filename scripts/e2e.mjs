@@ -248,6 +248,8 @@ if (process.env.E2E_RESET === "1") {
   let af = await state();
   check("no cambia cuentas ni patrimonio", af.accounts.length === before.accounts.length && near(sumAud(af), sumAud(before)) && (await call("get_overview")).data.patrimonio_neto === Math.round(sumAud(af) - af.liabs.reduce((t, a) => t + a.aud, 0)));
   check("gasto por categoría sin la compra del auto", near(af.spending.rows.find((x) => x.c === "Supermercado").total, 200) && !af.spending.rows.some((x) => x.c === "Transporte"));
+  const sp = await (await fetch(BASE + "/api/spending")).json(), wi = sp.wallets.findIndex((w) => w.n === "Prueba");
+  check("la pantalla Gastos recibe gastos y aparta la compra del auto", sp.moves.filter((m) => m.w === wi).length === 2 && sp.moves.every((m) => m.c !== "Transporte" || m.w !== wi) && sp.aside.some((m) => m.w === wi && m.c === "Compra de vehículo" && near(m.v, 4000)));
   const again = await (await ml(l1.map((x, i) => x.replace(/^\d+/, 9 - i)), true)).json();
   check("reimportar no duplica aunque cambie el Id", again.wallets[0].added === 0 && again.wallets[0].removed === 0 && (await state()).registers[0].count === 4);
   const fix = await (await ml([l1[0], l1[1], l1[3]], true)).json();
