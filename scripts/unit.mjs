@@ -13,14 +13,13 @@ check("nombres de activos", normAsset("XXBT") === "XBT" && normAsset("XBT.F") ==
 check("clases de activo", assetClass("BTC") === "Bitcoin" && assetClass("AUD") === "Efectivo" && assetClass("USDC") === "Stablecoins" && assetClass("HYPE") === "Otras cripto");
 
 const now = Date.UTC(2026, 10, 17), D = 86_400_000;
-const base = { now, accounts: [], prices: [], openOrders: [], reserve: null, taxDue: 0, syncError: null };
+const base = { now, prices: [], openOrders: [], reserve: null, taxDue: 0, syncError: null };
 check("sin novedades no genera alertas", evaluate(base).length === 0);
 const drop = evaluate({ ...base, prices: [{ asset: "BTC", now: 80000, weekAgo: 100000 }] });
 check("caída de 20% despierta a Freya", drop.length === 1 && drop[0].to === "F" && drop[0].priority === "alta");
 check("caída de 10% no alcanza el umbral", evaluate({ ...base, prices: [{ asset: "BTC", now: 90000, weekAgo: 100000 }] }).length === 0);
 check("suba de 30% despierta a Elio", evaluate({ ...base, prices: [{ asset: "HYPE", now: 130, weekAgo: 100 }] })[0]?.to === "E");
 check("sin precio de hace 7 días no hay alerta", evaluate({ ...base, prices: [{ asset: "BTC", now: 1, weekAgo: null }] }).length === 0);
-check("dato de 40 días despierta a Lía", evaluate({ ...base, accounts: [{ name: "Banco ES", asOf: now - 40 * D }, { name: "Kraken: BTC", asOf: now }] }).map((a) => a.to).join() === "L");
 check("orden de 9 días despierta a Gael", evaluate({ ...base, openOrders: [{ pair: "XBTAUD", side: "buy", opened: now - 9 * D }, { pair: "XBTAUD", side: "buy", opened: now - D }] })[0]?.to === "G");
 check("reserva corta despierta a Inés", evaluate({ ...base, reserve: 4400, taxDue: 4650 })[0]?.title.startsWith("Reserva fiscal"));
 check("reserva suficiente no alerta", evaluate({ ...base, reserve: 5000, taxDue: 4650 }).length === 0);

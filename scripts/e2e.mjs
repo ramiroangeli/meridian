@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 35, tools.join(", "));
+check("lista de herramientas", tools.length === 37, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -185,7 +185,7 @@ if (process.env.E2E_RESET === "1") {
   check("tipos de cambio actualizados desde Kraken", Math.abs(r.fx.USD - 0.65) < 1e-9 && Math.abs(r.fx.EUR - 0.65 / 1.08) < 1e-9);
   check("fuente Kraken al día", r.sources.kraken && r.sources.kraken.ok && r.sources.krakenConfigured);
   const gt = r.tasks.filter((t) => t.from === "sistema");
-  check("la orden vieja despierta a Gael", gt.length === 1 && gt[0].to === "G", gt.map((t) => t.t).join("; "));
+  check("la orden vieja llega a Alma, porque Gael todavía no trabaja", gt.length === 1 && gt[0].to === "A", gt.map((t) => t.t).join("; "));
   check("foto mensual del patrimonio", r.nwHist.length === 1 && Math.abs(r.nwHist[0] - r.accounts.reduce((t, a) => t + a.aud, 0)) < 0.01);
   await post("/api/sync", {});
   check("una segunda revisión no duplica tareas", (await state()).tasks.filter((t) => t.from === "sistema").length === 1);
@@ -259,6 +259,21 @@ if (process.env.E2E_RESET === "1") {
   const ex = (await P()).extra, wanted = (await P()).saving.filter((x) => x.month >= goal.from && x.month <= goal.to).reduce((t, x) => t + x.amount, 0);
   check("el ahorro extra suma los meses del período", near(ex.saved, wanted) && ex.saved > 0, JSON.stringify(ex));
   check("no importa una moneda sin cotización", (await call("import_transactions", { account: "Euro", rows: [{ posted_on: "2026-10-05", amount: 1, currency: "CHF", kind: "income", external_id: "s3" }] })).err);
+  // ---------- avisos de Alma y cierre de Bruno ----------
+  const mAgo = (n) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 7); }, today = new Date().toISOString().slice(0, 10);
+  const alerts = async () => (await call("get_alerts")).data;
+  check("sin nada fuera de lo normal, Alma no escribe", (await alerts()).escribirle_al_usuario === false, JSON.stringify(await alerts()));
+  await call("import_transactions", { account: "Banco de prueba", rows: [1, 2, 3, 4].map((n) => ({ posted_on: `${mAgo(n)}-10`, amount: -50, kind: "expense", category: "Ocio", external_id: "rv" + n })).concat([{ posted_on: today, amount: -900, kind: "expense", category: "Ocio", external_id: "rv0" }, { posted_on: today, amount: -5000, kind: "transfer", category: "Otros", external_id: "rvt" }]) });
+  const al = await alerts();
+  check("avisa el gasto raro y no el traspaso", al.avisos.length === 1 && al.avisos[0].tipo === "gasto" && al.avisos[0].texto.includes("900"), JSON.stringify(al));
+  await call("send_message", { from_agent: "A", to: "user", body: "Vi un gasto distinto a lo habitual.", alert_keys: al.avisos.map((x) => x.clave) });
+  check("lo avisado no se repite", (await alerts()).avisos.length === 0);
+  await upd(bank.id, { native_amount: 1700, as_of: new Date(Date.now() - 20 * D * 1000).toISOString() });
+  const cl = (await call("get_monthly_close", { month: today.slice(0, 7) })).data;
+  check("el cierre suma el mes, separa los traspasos y marca lo raro", near(cl.gastos, 900) && near(cl.aparte_no_es_gasto["Traspaso propio"], -5000) && cl.fuera_de_lo_normal.length === 1 && near(cl.gasto_por_categoria[0].promedio, 200 / cl.meses_comparados), JSON.stringify(cl).slice(0, 300));
+  check("compara las dos últimas capturas", near(cl.saldos.cuentas.find((x) => x.cuenta === "Banco de prueba").variacion, -100), JSON.stringify(cl.saldos).slice(0, 200));
+  check("Alma y Bruno tienen instrucciones al día", (await call("get_agent_brief", { agent_code: "A" })).data.instrucciones.includes("get_alerts") && (await call("get_agent_brief", { agent_code: "B" })).data.instrucciones.includes("get_monthly_close"));
+  // ---------- bienes e importación ----------
   const nw0 = (await call("get_overview")).data.patrimonio_neto;
   check("un bien suma al patrimonio", (await post("/api/accounts", { account: { name: "Bien de prueba", kind: "Bien", zone: "AU", currency: "AUD", asset_class: "Otros bienes", purpose: "Venta estimada" }, balance: { native_amount: 1000, source: src, as_of: "2026-01-01T12:00:00Z" } })).ok && (await call("get_overview")).data.patrimonio_neto === nw0 + 1000);
   // ---------- importar Money Lover (datos inventados) ----------

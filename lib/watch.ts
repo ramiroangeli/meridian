@@ -130,8 +130,6 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
   const taxAccs = accs.filter((a) => roleOf({ name: a.name, purpose: a.purpose, cls: a.asset_class, role: a.role }) === "tax");
   const alerts: Alert[] = evaluate({
     now: Date.now(),
-    // El valor de un bien es una estimación: no se avisa por antigüedad.
-    accounts: accs.filter((a) => a.asset_class !== "Otros bienes").map((a) => ({ name: a.name, asOf: a.as_of ? new Date(a.as_of).getTime() : null })),
     prices, openOrders: open.map((o) => ({ pair: o.pair, side: o.side, opened: o.opened })),
     reserve: taxAccs.length ? taxAccs.reduce((t, a) => t + (a.base_amount ?? 0), 0) : null, taxDue: liab, syncError,
   });
@@ -139,7 +137,10 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
   let created = 0;
   if (!u.paused) {
     const today = (await q("select count(*)::int as n from agent_tasks where user_id=$1 and from_code='sistema' and created_at > now() - interval '1 day'", [uid]))[0].n;
-    for (const a of alerts) {
+    // Si el agente que corresponde todavía no trabaja, la alerta va a Alma: así alguien la lee.
+    const active = new Set((await q("select code from agents where user_id=$1 and implemented", [uid])).map((r) => r.code));
+    for (const alert of alerts) {
+      const a = { ...alert, to: active.has(alert.to) ? alert.to : "A" };
       if (today + created >= MAX_SYSTEM_TASKS_PER_DAY) break;
       const dup = await q("select id from agent_tasks where user_id=$1 and to_code=$2 and status in ('open','in_progress','blocked') and lower(title)=lower($3)", [uid, a.to, a.title]);
       if (dup.length) continue;
@@ -157,7 +158,7 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
 export async function startReal() {
   const u = await currentUser();
   if (!u.demo) return false;
-  for (const t of ["agent_messages", "agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
+  for (const t of ["agent_notices", "agent_messages", "agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
     await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q("update agents set implemented=false where user_id=$1", [u.id]);
   await q("update users set demo=false, paused=false, name='Mi cuenta' where id=$1", [u.id]);

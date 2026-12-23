@@ -37,6 +37,8 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | `get_overview`, `list_accounts`, `list_transactions` | Lectura de patrimonio, cuentas y movimientos |
 | `create_account`, `record_balance`, `import_transactions` | Crea cuentas, registra saldos (los convierte a AUD) y movimientos; descarta duplicados |
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
+| `get_alerts` | Lo único por lo que Alma le escribe al usuario, sin repetir lo ya avisado |
+| `get_monthly_close` | Cierre del mes para Bruno: gastos contra el promedio, lo raro y las diferencias de saldos |
 | `send_message`, `log_conversation` | Mensajes de un agente al usuario o a un colega, y registro de una charla en Claude |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
@@ -84,6 +86,14 @@ Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente
 - Una charla en Claude aparece solo si el agente la registra con `log_conversation`. Lo que se habló antes de que existiera esa herramienta no está.
 - Se rechazan mensajes con números de cuenta, tarjeta o IBAN. Un mensaje no aprueba propuestas ni cambia permisos. Límite: 60 mensajes de agentes por día.
 
+## Cierre mensual y avisos
+
+- Bruno hace el cierre el día 1, con las capturas y el CSV que pasa el usuario. `get_monthly_close` trae los números y él deja un resumen en el chat.
+- Alma revisa una vez por semana con `get_alerts` y escribe solo por tres motivos: un gasto fuera de lo normal, la actualización del mes sin hacer desde el día 8, o una propuesta que espera decisión.
+- Un gasto es raro si llega a AUD 200, supera 2,5 veces lo habitual de su categoría y es el mayor de los últimos seis meses. En una categoría casi sin historia, desde AUD 300. También avisa si una categoría duplica su promedio y lo pasa por AUD 200. Los límites están en `LIMITS`, en `lib/review-calc.ts`.
+- Lo avisado queda en `agent_notices` y no se repite. Un saldo a mano de hace días no genera avisos.
+- Las instrucciones de Alma y Bruno se actualizan solas desde `lib/org.ts`.
+
 ## Subsecciones
 
 En `public/tablero.html`, `SUBS` agrupa varias pantallas bajo una entrada del menú. Para sumar una: agregarla a la lista, definir `V.id` y enlazarla con `#id`. Las pestañas se dibujan solas.
@@ -91,7 +101,7 @@ En `public/tablero.html`, `SUBS` agrupa varias pantallas bajo una entrada del me
 ## Kraken y vigilancia
 
 - `lib/kraken.ts`: cliente de solo lectura (saldos y órdenes abiertas). No tiene funciones para operar ni retirar.
-- `lib/rules.ts`: reglas sin IA. Caída de más de 15% en 7 días despierta a Freya; suba de más de 25%, a Elio; una orden abierta hace más de 7 días, a Gael; datos con más de 35 días, a Lía; reserva fiscal corta, a Inés.
+- `lib/rules.ts`: reglas sin IA. Caída de más de 15% en 7 días despierta a Freya; suba de más de 25%, a Elio; una orden abierta hace más de 7 días, a Gael; reserva fiscal corta, a Inés. Si ese agente todavía no trabaja, la alerta le llega a Alma.
 - `lib/watch.ts`: sincroniza, guarda la foto mensual del patrimonio, corre las reglas y deja tareas (máximo 10 por día, sin duplicados).
 - `vercel.json`: corre la vigilancia todos los días a las 20:00 UTC. También se puede correr desde Sistema o con la herramienta `refresh_data`.
 

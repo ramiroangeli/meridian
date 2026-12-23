@@ -7,6 +7,7 @@ import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
 import { goalInput, positionsInput, roleInput, planView, setGoal, setRole, setPositions } from "./plan";
 import { panelView } from "./panel";
+import { closeView, pendingNotices, markNotified } from "./review";
 import { addMessage, markAnswered, inboxMessages, unanswered, hasSecret, NO_SECRETS, MAX_BODY, MSG_LIMIT_DAY } from "./chat";
 import { roleOf, ROLE_NAMES } from "./plan-calc";
 import { audPer, accountInput, balanceInput, createAccount, recordBalance, AccountError, KRAKEN_CONN, REGISTER_CONN } from "./accounts";
@@ -265,6 +266,24 @@ async function taskRow(uid: string, id: string) {
 }
 
 export function registerTaskTools(server: any) {
+  server.registerTool("get_alerts", {
+    title: "Avisos para el usuario",
+    description: "Para Alma (A). Lo único por lo que se le escribe al usuario: un gasto fuera de lo normal, la actualización del mes sin hacer o una propuesta que espera su decisión. No repite lo ya avisado. Si la lista viene vacía, no le escribas. Al avisar, pasá las claves en alert_keys de send_message.",
+    inputSchema: z.object({}),
+  }, async () => {
+    const u = await currentUser(), l = await pendingNotices(u.id);
+    return ok({ escribirle_al_usuario: l.length > 0, avisos: l.map((n) => ({ clave: n.key, tipo: n.kind, texto: n.text })) });
+  });
+
+  server.registerTool("get_monthly_close", {
+    title: "Cierre del mes",
+    description: "Para Bruno (B). Ingresos, gastos y ahorro del mes, cada categoría contra su promedio, gastos fuera de lo normal, posibles repetidos, variación entre las dos últimas capturas de saldos y diferencia entre el efectivo y los movimientos registrados. 'falta' dice qué no se cargó todavía. Montos en AUD, salvo efectivo_contra_movimientos, que va en su moneda. La variación incluye precios y tipo de cambio.",
+    inputSchema: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("AAAA-MM. Por defecto, el último mes terminado") }),
+  }, async ({ month }: { month?: string }) => {
+    const u = await currentUser();
+    return ok(await closeView(u.id, month));
+  });
+
   server.registerTool("get_agent_brief", {
     title: "Ponerse el rol de un agente",
     description: "Usalo al empezar a trabajar como un agente. Devuelve sus instrucciones completas, el protocolo de trabajo, su bandeja de tareas pendientes, su frecuencia y lo último que hizo.",
@@ -322,8 +341,9 @@ export function registerTaskTools(server: any) {
       from_agent: z.string().length(1).describe("Tu código de agente"),
       to: z.string().min(1).max(4).describe("'user' o el código del agente que lo recibe"),
       body: z.string().trim().min(1).max(MAX_BODY),
+      alert_keys: z.array(z.string().min(3).max(120)).max(50).optional().describe("Solo en mensajes a 'user': las claves de get_alerts o get_monthly_close que contás en este mensaje, para no repetirlas"),
     }),
-  }, async (a: { from_agent: string; to: string; body: string }) => {
+  }, async (a: { from_agent: string; to: string; body: string; alert_keys?: string[] }) => {
     const u = await currentUser();
     if (u.paused) return fail(PAUSED);
     if (hasSecret(a.body)) return fail(NO_SECRETS);
@@ -334,7 +354,7 @@ export function registerTaskTools(server: any) {
     const day = await q("select count(*)::int as n from agent_messages where user_id=$1 and source='agente' and created_at > now() - interval '1 day'", [u.id]);
     if (day[0].n >= MSG_LIMIT_DAY) return fail(`Límite de ${MSG_LIMIT_DAY} mensajes de agentes por día alcanzado. Puede ser un bucle: avisale al usuario.`);
     const id = await addMessage(u.id, { from: from.code, to: to.code, body: a.body, source: "agente" });
-    if (toUser) await markAnswered(u.id, from.code);
+    if (toUser) { await markAnswered(u.id, from.code); await markNotified(u.id, from.code, a.alert_keys ?? []); }
     return ok({ message_id: id, para: to.name });
   });
 
