@@ -37,6 +37,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | `get_overview`, `list_accounts`, `list_transactions` | Lectura de patrimonio, cuentas y movimientos |
 | `create_account`, `record_balance`, `import_transactions` | Crea cuentas, registra saldos (los convierte a AUD) y movimientos; descarta duplicados |
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
+| `send_message`, `log_conversation` | Mensajes de un agente al usuario o a un colega, y registro de una charla en Claude |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
 ## Estructura
@@ -49,8 +50,11 @@ lib/mcp-tools.ts   herramientas del conector
 lib/auth.ts        sesión del tablero y token del conector
 app/api/           estado, ingreso, pausa, propuestas, conector MCP
 public/tablero.html  tablero
+public/chat.js       chat de Agentes
 public/oficina.js    oficina 3D: nueve salas por área, personas animadas según su estado
 lib/org.ts         organigrama: persona, puesto, área y modelo sugerido de cada agente
+public/estilo.css    colores, vidrio, fondo y movimiento de todas las pantallas
+public/estilo.js     ventana de Apariencia y animaciones compartidas
 scripts/e2e.mjs    prueba de punta a punta
 ```
 
@@ -69,9 +73,20 @@ Los chats de Claude no se hablan entre sí. Se coordinan a través de Meridiano,
 1. Un chat o una tarea programada "se pone el uniforme" de un agente con `get_agent_brief`: recibe sus instrucciones, el protocolo de trabajo y su bandeja.
 2. Trabaja, y si necesita a otra área deja una tarea con `assign_task`. Si algo requiere dinero o una decisión, deja una propuesta para el usuario.
 3. El agente destinatario encuentra la tarea en su bandeja la próxima vez que corre y la mueve con `update_task` (en curso, hecha o bloqueada).
-4. El usuario ve todo en Tareas y en la Oficina 3D, puede asignar o cancelar tareas, y es el único que aprueba propuestas.
+4. El usuario ve todo en Agentes (Equipo, Chat, Oficina 3D y Tareas), puede asignar o cancelar tareas, y es el único que aprueba propuestas.
 
 Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente, sin duplicados ni autoasignación, y nada se mueve con el sistema en pausa.
+
+## Chat de Agentes
+
+- Agentes → Chat muestra lo que el usuario habla con cada agente, lo que los agentes se dicen entre sí y lo que le reportan a Alma. `lib/chat.ts` lo arma con filas que ya existen (tareas, cierres de turno, propuestas) y con `agent_messages`.
+- El usuario puede escribirle a un agente. No se llama a ningún modelo: el agente lo recibe con `get_agent_brief` y contesta con `send_message` la próxima vez que trabaja desde Claude. Hasta entonces figura sin responder.
+- Una charla en Claude aparece solo si el agente la registra con `log_conversation`. Lo que se habló antes de que existiera esa herramienta no está.
+- Se rechazan mensajes con números de cuenta, tarjeta o IBAN. Un mensaje no aprueba propuestas ni cambia permisos. Límite: 60 mensajes de agentes por día.
+
+## Subsecciones
+
+En `public/tablero.html`, `SUBS` agrupa varias pantallas bajo una entrada del menú. Para sumar una: agregarla a la lista, definir `V.id` y enlazarla con `#id`. Las pestañas se dibujan solas.
 
 ## Kraken y vigilancia
 
@@ -87,7 +102,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 ## Cuentas cargadas a mano
 
 - En Cuentas se agregan bancos, brókers y billeteras, con o sin saldo, y se actualiza el saldo de cada una con su fecha. Las de Kraken se cargan solas y no se editan.
-- La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. Cada saldo conserva la conversión del día en que se cargó.
+- La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. El historial conserva la conversión del día en que se cargó cada saldo; el total de hoy usa el último cambio.
 - Los nombres con números largos se rechazan, para no guardar números de cuenta ni de tarjeta. Una cuenta con movimientos importados no se puede borrar.
 - Un auto u otro bien se carga con la clase "Otros bienes" y su valor estimado: suma al patrimonio y no genera avisos por antigüedad.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
@@ -100,11 +115,21 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
 - Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
 
+## Estilo
+
+- Tarjetas de vidrio sobre un fondo de color difuso. En Apariencia, arriba a la derecha, se eligen tema, color del fondo (siete combinaciones o uno propio) e intensidad. Queda guardado en ese navegador.
+- El color elegido se lleva siempre a la misma luminosidad, para que el texto se lea con cualquiera.
+- Solo la barra superior, el menú del teléfono y las ventanas desenfocan lo que tienen detrás. Las tarjetas son translúcidas, sin filtro, para no frenar el desplazamiento.
+- Respeta las preferencias del sistema de menos movimiento, menos transparencia y más contraste.
+- Para una pantalla nueva alcanza con las clases `panel` o `glass`, `tabs` o `subnav`, y un botón con `id` y `aria-expanded` para lo que se abre.
+
 ## Inicio
 
 - Es la primera pantalla: total en AUD, USD y EUR, por tipo de activo y por lugar, valor de cada cuenta mes a mes, gastos, pendientes, cripto y tus ETF. `get_dashboard` da lo mismo por el conector.
 - La moneda se elige arriba a la derecha y queda recordada en ese navegador. Todo se convierte al último cambio leído, también los meses anteriores: así la moneda elegida no cambia la comparación entre meses.
-- Los saldos en USD y EUR se valúan en AUD al último cambio; las cuentas en pesos conservan el valor del día en que se cargaron.
+- Los saldos en otra moneda se valúan en AUD al último cambio, también los pesos (dólar oficial). La cripto cargada a mano, a la última cotización de Kraken.
+- Los ETF y acciones cargados a mano valen el monto y la fecha de la carga. Para que se valúen solos al último cierre hacen falta dos cosas: la clave gratuita de Alpha Vantage en `ALPHAVANTAGE_API_KEY` y el símbolo de cada posición (`record_positions`). El valor cargado se mueve igual que el precio, así que no hace falta saber las unidades: una compra o venta se refleja al cargar un saldo nuevo. Un salto de más del 40% entre dos cierres (una división de acciones, por ejemplo) no se usa.
+- Cada tipo y cada lugar se abre y muestra las cuentas que lo suman, con la fecha de su precio.
 - Mes a mes usa el último saldo de cada cuenta. Si un mes no se cargó, repite el anterior y lo marca. Un mes con menos del 80% del total cargado aparece en gris, como parcial.
 - Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
 - `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.

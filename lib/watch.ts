@@ -3,8 +3,9 @@ import { latestBalances } from "./state";
 import { evaluate, type Alert } from "./rules";
 import { stepMandates } from "./trading";
 import { reconcileLive } from "./live";
-import { KRAKEN_CONN, refreshArs } from "./accounts";
+import { KRAKEN_CONN, REGISTER_CONN, refreshArs } from "./accounts";
 import { roleOf } from "./plan-calc";
+import { refreshCloses } from "./market";
 import { krakenConfigured, fetchKraken, fxPerAud, priceAud, assetClass, clearTickerCache, FIAT, type OpenOrder } from "./kraken";
 
 const MAX_SYSTEM_TASKS_PER_DAY = 10;
@@ -68,6 +69,16 @@ async function syncData(uid: string, notes: string[]) {
       notes.push("Kraken con error");
     }
   } else await setStatus(uid, "kraken", false, "Sin configurar: faltan KRAKEN_API_KEY y KRAKEN_API_SECRET en Vercel.");
+
+  // Cripto que está fuera de Kraken (en otro bróker, por ejemplo): se cotiza igual, para no dejarla al precio del día de la carga.
+  const manual = await q("select distinct currency as c from accounts where user_id=$1 and connection not in ($2,$3) and asset_class in ('Bitcoin','Otras cripto','Stablecoins')", [uid, KRAKEN_CONN, REGISTER_CONN]);
+  for (const { c } of manual) {
+    if (FIAT.has(c) || c === "ARS") continue;
+    const p = await priceAud(c === "BTC" ? "XBT" : c === "DOGE" ? "XDG" : c, fx);
+    if (p !== null) await q("insert into price_history (asset, day, aud) values ($1,$2,$3) on conflict (asset, day) do update set aud=excluded.aud", [c, new Date().toISOString().slice(0, 10), p]);
+  }
+  const market = await refreshCloses(uid);
+  if (market) notes.push(market.message);
 
   // Foto mensual del patrimonio. Los aportes quedan vacíos hasta tener movimientos importados.
   const accs = await latestBalances(uid);
@@ -146,7 +157,7 @@ export async function runWatch(trigger: "cron" | "manual" | "agente"): Promise<W
 export async function startReal() {
   const u = await currentUser();
   if (!u.demo) return false;
-  for (const t of ["agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
+  for (const t of ["agent_messages", "agent_tasks", "proposals", "agent_runs", "events", "fiscal_items", "net_worth_history", "liabilities", "accounts", "source_status", "plans", "monthly_savings"])
     await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q("update agents set implemented=false where user_id=$1", [u.id]);
   await q("update users set demo=false, paused=false, name='Mi cuenta' where id=$1", [u.id]);

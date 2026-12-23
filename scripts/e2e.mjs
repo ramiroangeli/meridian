@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 33, tools.join(", "));
+check("lista de herramientas", tools.length === 35, tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -73,7 +73,30 @@ const mine = (await state()).tasks.find((t) => t.t === ut);
 check("la tarea del usuario llega a Hana", mine && mine.from === "user" && mine.to === "H");
 check("el usuario la cancela", (await post("/api/tasks/" + mine.id, {})).ok && (await state()).tasks.find((t) => t.id === mine.id).st === "cancelled");
 
+// ---------- chat ----------
+const chat = async () => (await (await fetch(BASE + "/api/chat")).json()).items;
+const hi = "Prueba de chat " + Date.now().toString(36); // en letras: un número largo se rechaza
+check("el usuario le escribe a un agente", (await post("/api/chat", { to: "K", body: hi })).ok);
+check("mensaje vacío, agente inexistente y número de tarjeta rechazados", (await post("/api/chat", { to: "K", body: " " })).status === 400 && (await post("/api/chat", { to: "Z", body: "hola" })).status === 400 && (await post("/api/chat", { to: "K", body: "es 4111 1111 1111 1111" })).status === 400);
+check("fechas y montos sí pasan", (await post("/api/chat", { to: "K", body: "Al 2026-12-23 14:30 tengo AUD 10.000.000" })).ok);
+check("figura sin responder", (await chat()).some((m) => m.text === hi && m.pending) && (await call("get_system_status")).data.mensajes_del_usuario_sin_responder.some((m) => m.agente === "K" && m.mensajes >= 2));
+check("el agente lo recibe al empezar", (await call("get_agent_brief", { agent_code: "K" })).data.mensajes_del_usuario_sin_responder.some((m) => m.mensaje === hi));
+check("leerlo no lo da por respondido", (await chat()).find((m) => m.text === hi).pending);
+check("el agente contesta", !(await call("send_message", { from_agent: "K", to: "user", body: "Respuesta a " + hi })).err);
+let ch = await chat();
+check("queda respondido y en orden", !ch.find((m) => m.text === hi).pending && ch.findIndex((m) => m.text === hi) < ch.findIndex((m) => m.text === "Respuesta a " + hi));
+check("mensaje entre agentes, entregado una sola vez", !(await call("send_message", { from_agent: "B", to: "C", body: "Entre agentes " + hi })).err && (await call("get_agent_brief", { agent_code: "C" })).data.mensajes_de_colegas.some((m) => m.de === "B" && m.mensaje.includes(hi)) && !(await call("get_agent_brief", { agent_code: "C" })).data.mensajes_de_colegas.some((m) => m.mensaje.includes(hi)));
+check("un agente no se escribe a sí mismo ni a quien no existe", (await call("send_message", { from_agent: "B", to: "B", body: "x" })).err && (await call("send_message", { from_agent: "B", to: "Z", body: "x" })).err);
+await post("/api/chat", { to: "D", body: "Pendiente " + hi });
+check("registra una charla de Claude", (await call("log_conversation", { agent_code: "D", messages: [{ who: "user", text: "Pregunta " + hi }, { who: "agent", text: "Contesto " + hi }] })).data.registrados === 2);
+ch = await chat();
+const ia = ch.findIndex((m) => m.text === "Pregunta " + hi), ib = ch.findIndex((m) => m.text === "Contesto " + hi);
+check("la charla conserva orden y origen, y no da por respondido lo escrito en la app", ia >= 0 && ia < ib && ch[ia].from === "user" && ch[ia].src === "claude" && ch.find((m) => m.text === "Pendiente " + hi).pending);
+check("el chat junta tareas con su respuesta, cierres para Alma y propuestas", ch.some((m) => m.k === "task" && m.title === ttitle) && ch.some((m) => m.k === "reply" && m.title === ttitle && m.from === "I" && m.to === "B") && ch.some((m) => m.k === "run" && m.from === "C" && m.to === "A") && ch.some((m) => m.k === "prop" && m.title === title && m.st === "rejected"));
+check("Alma recibe los cierres del equipo", (await call("get_agent_brief", { agent_code: "A" })).data.informes_del_equipo.some((r) => r.agente === "C"));
+
 await post("/api/pause", { paused: true });
+check("en pausa, los agentes no escriben", (await call("send_message", { from_agent: "B", to: "user", body: "no debería" })).err && (await call("log_conversation", { agent_code: "B", messages: [{ who: "user", text: "no debería" }] })).err);
 check("en pausa, no se asignan tareas", (await call("assign_task", { from_agent: "B", to_agent: "I", title: "En pausa prueba", detail: "no debería" })).err);
 const blocked = await call("start_agent_run", { agent_code: "C", task: "No debería iniciar" });
 check("en pausa, el agente no puede iniciar", blocked.err, blocked.text.slice(0, 40));
@@ -86,7 +109,8 @@ if (process.env.E2E_RESET === "1") {
   const SECRET = process.env.KRAKEN_API_SECRET, D = 86400;
   const sign = (path, nonce, body) => createHmac("sha512", Buffer.from(SECRET, "base64")).update(Buffer.concat([Buffer.from(path), createHash("sha256").update(nonce + body).digest()])).digest("base64");
   const PRICES = { ADAUSD: 0.78, DOGEUSD: 0.25, ADAAUD: 1.2, PEPEAUD: 0.00002, ETHAUD: 5000, SOLAUD: 300, XRPAUD: 3.5, USDCAUD: 1.54, XBTAUD: 140000, HYPEUSD: 40, AUDUSD: 0.65, EURUSD: 1.08, USDCUSD: 1, BABYUSD: 0.02 };
-  let bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
+  const dayAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), CLOSES = { "UNO.DEX": { [dayAgo(3)]: 100, [dayAgo(1)]: 110 }, "DOS.DEX": { [dayAgo(3)]: 20, [dayAgo(1)]: 18 } };
+  let closeCalls = 0, bcraCalls = 0, privateCalls = 0, badSig = 0, extra = 0, validated = 0, seq = 0;
   const ORDERS = {}; // órdenes reales simuladas: mercado se completa al instante; stop-loss se ejecuta si el precio lo toca
   const META = { XBTAUD: ["0.00005", 1, "XXBTZAUD", "XXBT"], ETHAUD: ["0.002", 2, "XETHZAUD", "XETH"], SOLAUD: ["0.02", 2, "SOLAUD", "SOL"], XRPAUD: ["2", 5, "XXRPZAUD", "XXRP"], USDCAUD: ["5", 4, "USDCAUD", "USDC"], ADAAUD: ["5", 5, "ADAAUD", "ADA"], PEPEAUD: ["100000", 9, "PEPEAUD", "PEPE"], AUDUSD: ["5", 5, "AUDUSD", "ZAUD", "ZUSD"], ADAUSD: ["5", 6, "ADAUSD", "ADA", "ZUSD"], DOGEUSD: ["50", 7, "XDGUSD", "XXDG", "ZUSD"], USDCUSD: ["5", 4, "USDCUSD", "USDC", "ZUSD"] };
   const VOL = { ADAAUD: 500000, PEPEAUD: 50000000, ADAUSD: 1000000, DOGEUSD: 10000000 }; // PEPE: AUD 1.000 en 24 h, no pasa el filtro
@@ -106,6 +130,7 @@ if (process.env.E2E_RESET === "1") {
     let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => {
       const u = new URL(req.url, "http://x"), send = (o) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(o)); };
       if (u.pathname === "/estadisticascambiarias/v1.0/Cotizaciones/USD") { bcraCalls++; return send({ status: 200, results: [{ fecha: "2026-12-21", detalle: [{ codigoMoneda: "USD", tipoPase: 1, tipoCotizacion: 1500 }] }] }); }
+      if (u.pathname === "/query") { closeCalls++; const c = CLOSES[u.searchParams.get("symbol")]; return send(c && u.searchParams.get("apikey") === "marketkey" ? { "Time Series (Daily)": Object.fromEntries(Object.entries(c).map(([d, p]) => [d, { "4. close": String(p) }])) } : { "Error Message": "Invalid API call" }); }
       if (u.pathname === "/0/public/OHLC") return send({ error: [], result: { XXBTZAUD: candles(), last: 0 } });
       if (u.pathname === "/0/public/AssetPairs") {
         const info = (alt) => { const mt = META[alt]; return { altname: alt, base: mt[3], quote: mt[4] || "ZAUD", status: "online", ordermin: mt[0], costmin: "0.5", lot_decimals: 8, pair_decimals: mt[1] }; };
@@ -262,9 +287,22 @@ if (process.env.E2E_RESET === "1") {
   check("rechaza un archivo ajeno", (await fetch(BASE + "/api/import/moneylover", { method: "POST", body: "a,b\n1,2" })).status === 400);
   check("borra el ahorro cargado", (await pl({ action: "saving", month: ym, amount: null })).ok && !(await P()).saving.some((x) => x.month === ym));
 
+  // ---------- precios nuevos sobre cantidades cargadas a mano (datos inventados) ----------
+  const at3 = dayAgo(3) + "T17:00:00Z";
+  check("carga cripto fuera de Kraken a un precio viejo", (await acc({ ...cba, name: "Bróker X: BTC", currency: "BTC", asset_class: "Bitcoin" }, { native_amount: 0.01, base_amount: 1000, source: src, as_of: at3 })).ok);
+  check("carga ETF con símbolo", (await acc({ ...cba, name: "Bróker X: ETF", zone: "UE", currency: "EUR", asset_class: "ETF renta variable" }, { native_amount: 400, source: src, as_of: at3 })).ok
+    && !(await call("record_positions", { account: "Bróker X: ETF", positions: [{ name: "Uno", amount: 300, symbol: "uno.dex" }, { name: "Dos", amount: 100, symbol: "DOS.DEX" }] })).err);
+  await post("/api/sync", {});
+  const xb = await find("Bróker X: BTC"), xe = await find("Bróker X: ETF"), eurAud = 1.08 / 0.65;
+  check("la cripto usa la última cotización de Kraken", near(xb.aud, 1400) && xb.val.k === "live" && xb.nat === 0.01, JSON.stringify([xb.aud, xb.val]));
+  check("los ETF usan el último cierre", near(xe.nat, 420) && near(xe.aud, 420 * eurAud) && xe.val.k === "close" && xe.val.at === dayAgo(1) && xe.natIn === 400 && near(xe.pos[0].amount, 330) && xe.posIn[0].amount === 300, JSON.stringify([xe.nat, xe.val]));
+  check("no repite la lectura de cierres", closeCalls === 2 && (await post("/api/sync", {})).ok && closeCalls === 2);
+  check("actualizar posiciones conserva el símbolo", (await pl({ action: "positions", id: xe.id, rows: [{ name: "Uno", amount: 300 }, { name: "Dos", amount: 100 }] })).ok && (await find("Bróker X: ETF")).posIn.every((p) => p.symbol));
+  check("rechaza un símbolo inválido", (await pl({ action: "positions", id: xe.id, rows: [{ name: "Uno", amount: 1, symbol: "a b&c" }] })).status === 400);
+  await del("Bróker X: BTC"); await del("Bróker X: ETF");
   await post("/api/sync", {});
   const f2 = await state();
-  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 9 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 2, `${f2.accounts.length} cuentas`);
+  check("la vigilancia conserva las cuentas y actualiza el peso", f2.accounts.length === 9 && Math.abs(f2.fx.ARS - 975) < 1e-6 && bcraCalls === 4, `${f2.accounts.length} cuentas`);
   check("un bien no genera avisos por antigüedad", !JSON.stringify(f2.tasks).includes("Bien de prueba"));
   check("el bien se borra como cualquier cuenta", (await del("Bien de prueba")) === 200);
 
