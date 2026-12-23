@@ -92,7 +92,7 @@ Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente
 Cuando el usuario escribe en el chat, la app dispara una [tarea programada de Claude](https://code.claude.com/docs/en/routines) por su API. Usa el plan de Claude del usuario, no la API paga.
 
 - **Recorrido:** la app espera 20 segundos para juntar mensajes seguidos y manda un aviso sin el texto. Claude lee los mensajes con `get_chat_inbox`, contesta con `send_message` y cierra con `finish_chat`, que le devuelve lo que haya entrado mientras tanto.
-- **Consumo:** un solo aviso activo a la vez, hasta 30 por día (`WAKE_LIMIT_DAY`, en `lib/wake.ts`), sin reintentos automáticos.
+- **Consumo:** un solo aviso activo a la vez, hasta 30 por día (`WAKE_LIMIT_DAY`, en `lib/wake.ts`), sin reintentos automáticos de un aviso fallido. Un mensaje que nunca se avisó, por ejemplo porque faltaba configurar, sale solo al abrir el chat.
 - **Quién puede disparar:** solo el tablero, con sesión iniciada. El conector no puede.
 - **Conector propio:** la tarea usa una dirección aparte, con clave derivada de `MCP_TOKEN`, que solo expone `CHAT_TOOLS` (en `lib/mcp-tools.ts`): leer, proponer y contestar. Una herramienta nueva, como las de operar, no aparece ahí aunque haya un mandato activo. `get_chat_inbox` y `finish_chat` existen solo en ese conector, así que una tarea armada con el completo no puede contestar. Además, mientras hay una respuesta en curso el servidor rechaza comprar, vender y mover stops desde cualquier conector.
 - **Puestos sin activar:** contestan consultas con sus instrucciones, sin quedar activados.
@@ -102,7 +102,7 @@ Configuración:
 
 1. En Agentes → Chat, con un agente elegido, abrir "Configurar las respuestas automáticas" y copiar la dirección del conector. Agregarla en Claude como conector personalizado, con el nombre "Meridian chat".
 2. En [claude.ai/code/routines](https://claude.ai/code/routines), crear una tarea con las instrucciones que se copian del mismo lugar, disparador **API**, este repositorio y **solo** el conector "Meridian chat". Quitar los demás: vienen incluidos.
-3. En Vercel, cargar `CLAUDE_ROUTINE_URL` (la dirección que termina en `/fire`) y `CLAUDE_ROUTINE_TOKEN` (la clave, que se muestra una sola vez), y volver a desplegar.
+3. En Vercel, cargar `CLAUDE_ROUTINE_URL` (la dirección que termina en `/fire`) y `CLAUDE_ROUTINE_TOKEN` (la clave, que se muestra una sola vez), y volver a desplegar. Acepta el valor con comillas, con "Bearer" o el ejemplo completo. Si algo no sirve, el chat dice qué variable es, sin mostrar su contenido.
 
 Las tareas con disparador API están en versión preliminar y pueden cambiar. Prueba con un Claude simulado: `WAKE_PORT` en `scripts/e2e.mjs`.
 

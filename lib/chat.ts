@@ -54,7 +54,7 @@ export async function unanswered(uid: string) {
   return q("select to_code as agente, count(*)::int as mensajes from agent_messages where user_id=$1 and from_code='user' and read_at is null group by 1 order by 1", [uid]);
 }
 
-export async function chatView(uid: string, wake: { cfg: string; last?: { status: "sent" | "working" | "done" | "failed"; note: string; session_url: string | null; finished_at: Date | null } }, paused: boolean) {
+export async function chatView(uid: string, wake: { cfg: string; problems: string[]; last?: { status: "sent" | "working" | "done" | "failed"; note: string; session_url: string | null; finished_at: Date | null } }, paused: boolean) {
   const [msgs, tasks, runs, props] = await Promise.all([
     q("select id, from_code, to_code, body, source, read_at, created_at from agent_messages where user_id=$1 order by created_at desc limit $2", [uid, LIMITS.msgs]),
     q("select id, from_code, to_code, title, detail, status, result, created_at, updated_at from agent_tasks where user_id=$1 order by created_at desc limit $2", [uid, LIMITS.tasks]),
@@ -81,5 +81,5 @@ export async function chatView(uid: string, wake: { cfg: string; last?: { status
   for (const p of props) items.push({ id: p.id, at: iso(p.created_at), from: p.agent_code, to: "user", k: "prop", title: p.title, text: p.evidence + (p.next_step ? "\nPróximo paso: " + p.next_step : ""), st: p.status });
   items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const partial = msgs.length === LIMITS.msgs || tasks.length === LIMITS.tasks || runs.length === LIMITS.runs || props.length === LIMITS.props;
-  return { items, partial, wake: { cfg: wake.cfg, note: wake.last?.note ?? "", url: wake.last?.session_url || null } };
+  return { items, partial, wake: { cfg: wake.cfg, problems: wake.problems, note: wake.last?.note ?? "", url: wake.last?.session_url || null } };
 }

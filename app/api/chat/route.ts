@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { addMessage, chatView, hasSecret, MAX_BODY, NO_SECRETS } from "@/lib/chat";
 import { q, currentUser, dbHint } from "@/lib/db";
-import { lastWake, wakeSoon } from "@/lib/wake";
+import { lastWake, wake, wakeSoon } from "@/lib/wake";
 import { webAuthed, denied } from "@/lib/auth";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +12,10 @@ export async function GET(req: Request) {
   if (!webAuthed(req)) return denied();
   try {
     const u = await currentUser();
-    return Response.json(await chatView(u.id, await lastWake(u.id), u.paused), { headers: { "cache-control": "no-store" } });
+    const view = await chatView(u.id, await lastWake(u.id), u.paused);
+    // Un mensaje que quedó sin avisar (faltaba configurar, estaba en pausa) sale solo, una vez. Si falla, sigue "Reintentar".
+    if (view.items.some((m) => m.wait === "idle")) after(() => wake(u.id).catch((e) => console.error("Aviso a Claude", e?.message)));
+    return Response.json(view, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error(e);
     return Response.json({ error: "No se pudieron leer las conversaciones.", ...dbHint(e) }, { status: 503, headers: { "cache-control": "no-store" } });

@@ -3,14 +3,22 @@ export type WakeStatus = "sent" | "working" | "done" | "failed";
 export type Wake = { status: WakeStatus; finished_at: Date | string | null };
 export type WaitState = "off" | "paused" | "queued" | "sent" | "working" | "failed" | "idle";
 
-// La URL y la clave salen de la tarea de Claude. Se exige el dominio de Anthropic para que la clave no viaje a otro lado.
-const FIRE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
+// Se busca el código de la tarea y la clave dentro de lo que se haya pegado: con comillas, con "Bearer", con saltos de línea
+// o el ejemplo completo. La dirección se arma siempre acá, así la clave solo viaja a Anthropic.
+const TASK = /trig_[A-Za-z0-9]+/, KEY = /sk-ant-oat\d+-[\w-]+/;
 const LOCAL = /^http:\/\/127\.0\.0\.1:\d+\/[\w/]*$/;
-export function wakeTarget(url: string | undefined, token: string | undefined, allowLocal: boolean): { cfg: "on" | "off" | "bad"; url: string; token: string } {
-  const u = (url ?? "").trim(), t = (token ?? "").trim();
-  if (!u && !t) return { cfg: "off", url: u, token: t };
-  const ok = (FIRE.test(u) || (allowLocal && LOCAL.test(u))) && /^\S{8,}$/.test(t);
-  return { cfg: ok ? "on" : "bad", url: u, token: t };
+export function wakeTarget(urlVar: string | undefined, tokenVar: string | undefined, allowLocal: boolean): { cfg: "on" | "off" | "bad"; url: string; token: string; problems: string[] } {
+  const u = (urlVar ?? "").replace(/\s+/g, ""), t = (tokenVar ?? "").replace(/\s+/g, "");
+  if (!u && !t) return { cfg: "off", url: "", token: "", problems: [] };
+  if (allowLocal && LOCAL.test(u) && t) return { cfg: "on", url: u, token: t, problems: [] };
+  // Si se cargaron cruzadas, cada dato se encuentra igual en la otra.
+  const task = TASK.exec(u)?.[0] ?? TASK.exec(t)?.[0], key = KEY.exec(t)?.[0] ?? KEY.exec(u)?.[0];
+  // Se nombra la variable y el motivo, nunca su contenido.
+  const problems: string[] = [];
+  if (!task) problems.push(u ? "CLAUDE_ROUTINE_URL no contiene la dirección de la tarea: tiene que incluir un código que empieza con trig_." : "Falta CLAUDE_ROUTINE_URL.");
+  if (!key) problems.push(t ? "CLAUDE_ROUTINE_TOKEN no contiene la clave de la tarea: empieza con sk-ant-oat." : "Falta CLAUDE_ROUTINE_TOKEN.");
+  if (!task || !key) return { cfg: "bad", url: "", token: "", problems };
+  return { cfg: "on", url: `https://api.anthropic.com/v1/claude_code/routines/${task}/fire`, token: key, problems };
 }
 
 // Cuánto se espera sin novedades de Claude antes de darlo por caído.

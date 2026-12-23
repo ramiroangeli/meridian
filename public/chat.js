@@ -73,7 +73,7 @@ window.Chat = (function () {
       sent: ["Claude ya recibió el aviso y está arrancando.", see],
       working: ['<i class="ch-dots" aria-hidden="true"><i></i><i></i><i></i></i>' + n + " está leyendo y preparando la respuesta.", see],
       failed: ["<b>No contestó.</b> " + x.esc(w.note || ""), retry + "Reintentar</button>" + see],
-      idle: ["Guardado, pero Claude no fue avisado.", retry + "Pedir respuesta</button>"],
+      idle: ["Guardado. Avisando a Claude.", retry + "Pedir respuesta</button>"],
       paused: ["Guardado. Los agentes están en pausa."]
     }[m.wait] || ["Guardado. " + n + " todavía no respondió."];
     return '<p class="ch-s ' + (m.wait || "off") + '">' + "<span>" + t[0] + "</span>" + (t[1] || "") + "</p>";
@@ -123,7 +123,7 @@ window.Chat = (function () {
     return '<form id="chatForm"><label class="ch-sr" for="ch-text">Mensaje para ' + x.esc(n) + '</label><textarea id="ch-text" rows="2" maxlength="2000" placeholder="Escribile a ' + x.esc(n) + '">' + x.esc(drafts[chan] || "") + '</textarea><button class="btn primary" type="submit"' + (sending ? " disabled" : "") + ">Enviar</button></form>" +
       '<div class="ch-foot">' + (auto
         ? "<p><b>" + (x.paused ? x.esc(n) + " no contesta ahora: los agentes están en pausa.</b>" : "La respuesta llega acá, en unos minutos.</b> Cada respuesta usa tu plan de Claude.") + (vac ? " Este puesto está sin activar: responde consultas, pero no trabaja por su cuenta." : "") + '</p><details class="ch-alt"' + (alt ? " open" : "") + "><summary>Pedirlo a mano desde Claude</summary>" + ask1 + "</details>"
-        : "<p><b>" + (bad ? "Las respuestas automáticas están mal configuradas.</b> Revisá CLAUDE_ROUTINE_URL y CLAUDE_ROUTINE_TOKEN en Vercel" : x.esc(n) + " no contesta al instante.</b> Lee tus mensajes cuando trabaja desde tu Claude" + (x.paused ? ", y ahora los agentes están en pausa" : "")) + ". Para que responda ahora, pegá este pedido en Claude:</p>" + ask1) +
+        : "<p><b>" + (bad ? "Las respuestas automáticas están mal configuradas.</b> " + x.esc((data.wake.problems || []).join(" ")) + " Corregilo en Vercel y volvé a desplegar" : x.esc(n) + " no contesta al instante.</b> Lee tus mensajes cuando trabaja desde tu Claude" + (x.paused ? ", y ahora los agentes están en pausa" : "")) + ". Para que responda ahora, pegá este pedido en Claude:</p>" + ask1) +
       (auto ? "" : config()) + '<p id="ch-msg" role="status">' + x.esc(note) + "</p></div>";
   }
 

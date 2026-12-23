@@ -26,7 +26,8 @@ async function expire(uid: string) {
 export async function lastWake(uid: string) {
   await expire(uid);
   const w = (await q("select status, note, session_url, finished_at from chat_wakes where user_id=$1 order by created_at desc limit 1", [uid]))[0];
-  return { cfg: target().cfg, last: w as { status: "sent" | "working" | "done" | "failed"; note: string; session_url: string | null; finished_at: Date | null } | undefined };
+  const t = target();
+  return { cfg: t.cfg, problems: t.problems, last: w as { status: "sent" | "working" | "done" | "failed"; note: string; session_url: string | null; finished_at: Date | null } | undefined };
 }
 
 const closeWake = (id: string, note: string) => q("update chat_wakes set status='failed', note=$2, finished_at=now() where id=$1", [id, note]);
@@ -36,7 +37,7 @@ const closeWake = (id: string, note: string) => q("update chat_wakes set status=
 export async function wake(uid: string, lastId?: string): Promise<string | null> {
   const t = target();
   if (t.cfg === "off") return "Las respuestas automáticas no están configuradas.";
-  if (t.cfg === "bad") return "Revisá CLAUDE_ROUTINE_URL y CLAUDE_ROUTINE_TOKEN en Vercel.";
+  if (t.cfg === "bad") return t.problems.join(" ");
   if ((await currentUser()).paused) return "Los agentes están en pausa.";
   const newest = (await q(`select id from agent_messages where user_id=$1 and ${PENDING} order by created_at desc limit 1`, [uid]))[0];
   if (!newest) return "No hay mensajes sin responder.";
