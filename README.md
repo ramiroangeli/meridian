@@ -109,6 +109,13 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
 - `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.
 
+## Gastos
+
+- Cuánto se fue en cada categoría en el período que elijas: este mes, el pasado, el año, 12 meses, todo, un mes o año puntual, o dos fechas. Cada categoría se abre y muestra sus movimientos.
+- Suma todas las carteras con movimientos. Si hay más de una, se puede ver cada una por separado. Los montos en otra moneda se convierten al último cambio leído.
+- Los traspasos y la compra de vehículos no cuentan como gasto: figuran aparte. Las devoluciones restan.
+- `/api/spending` entrega los movimientos y `public/gastos.js` filtra y dibuja. Sus pruebas están en `scripts/gastos-test.mjs`.
+
 ## Plan
 
 - Muestra cuánto hay y cómo está repartido: por segmento, por destino del dinero y por posición de ETF y acciones. No lo compara con porcentajes ideales ni topes, por decisión del usuario.
