@@ -122,6 +122,15 @@ export async function fillBriefs(run: Run) {
     await run(
       "insert into agent_tasks (user_id,from_code,to_code,title,detail,priority,status,result,created_at,updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8, now() - make_interval(mins => $9), now() - make_interval(mins => $9))",
       [uid, r[0], r[1], r[2], r[3], r[4], r[5], r[5] === "done" ? "Lección 5 publicada" : r[5] === "blocked" ? "Falta acceso a la consola del exchange" : "", r[6]]);
+  const chat: [string, string, string, string, number][] = [
+    ["user", "A", "¿Qué es lo más importante de esta semana?", "claude", 1500],
+    ["A", "user", "Dos cosas: la reserva fiscal quedó corta y hay una clave del exchange sin auditar. Ya le pedí a Bruno y a Jano que las sigan.", "claude", 1499],
+    ["B", "A", "Cerré la conciliación del mes. Quedó un solo movimiento sin clasificar.", "agente", 700],
+    ["F", "E", "Ya tengo los precios de 90 días. Mañana te paso la volatilidad y la caída máxima.", "agente", 400],
+    ["user", "H", "Si encontrás una ruta más barata para los EUR, avisame.", "app", 30],
+  ];
+  for (const m of chat)
+    await run("insert into agent_messages (user_id,from_code,to_code,body,source,created_at,read_at) values ($1,$2,$3,$4,$5, now() - make_interval(mins => $6), case when $5='claude' then now() end)", [uid, ...m]);
 }
 
 // Agentes agregados después del lanzamiento. Se crean en cada usuario si faltan.

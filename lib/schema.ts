@@ -183,6 +183,18 @@ export const SCHEMA: string[] = [
      user_id uuid not null references users(id) on delete cascade,
      month text not null, amount numeric not null,
      primary key (user_id, month))`,
+  // Mensajes del equipo. source: 'app' (escrito por la persona en el tablero), 'claude' (charla en Claude que registró un agente), 'agente'.
+  // read_at: en un mensaje de la persona, cuándo se respondió; en uno entre agentes, cuándo lo recibió el destinatario.
+  `create table if not exists agent_messages (
+     id uuid primary key default gen_random_uuid(),
+     user_id uuid not null references users(id) on delete cascade,
+     from_code text not null,
+     to_code text not null,
+     body text not null,
+     source text not null default 'agente' check (source in ('app','claude','agente')),
+     read_at timestamptz,
+     created_at timestamptz not null default now())`,
+  `create index if not exists agent_messages_latest on agent_messages (user_id, created_at desc)`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings"];
+export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "agent_messages"];

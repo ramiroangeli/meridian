@@ -37,6 +37,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | `get_overview`, `list_accounts`, `list_transactions` | Lectura de patrimonio, cuentas y movimientos |
 | `create_account`, `record_balance`, `import_transactions` | Crea cuentas, registra saldos (los convierte a AUD) y movimientos; descarta duplicados |
 | `list_agents`, `start_agent_run`, `finish_agent_run` | Ficha de cada agente y registro de sus ejecuciones |
+| `send_message`, `log_conversation` | Mensajes de un agente al usuario o a un colega, y registro de una charla en Claude |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
 ## Estructura
@@ -49,6 +50,7 @@ lib/mcp-tools.ts   herramientas del conector
 lib/auth.ts        sesión del tablero y token del conector
 app/api/           estado, ingreso, pausa, propuestas, conector MCP
 public/tablero.html  tablero
+public/chat.js       chat de Agentes
 public/oficina.js    oficina 3D: nueve salas por área, personas animadas según su estado
 lib/org.ts         organigrama: persona, puesto, área y modelo sugerido de cada agente
 scripts/e2e.mjs    prueba de punta a punta
@@ -69,9 +71,20 @@ Los chats de Claude no se hablan entre sí. Se coordinan a través de Meridiano,
 1. Un chat o una tarea programada "se pone el uniforme" de un agente con `get_agent_brief`: recibe sus instrucciones, el protocolo de trabajo y su bandeja.
 2. Trabaja, y si necesita a otra área deja una tarea con `assign_task`. Si algo requiere dinero o una decisión, deja una propuesta para el usuario.
 3. El agente destinatario encuentra la tarea en su bandeja la próxima vez que corre y la mueve con `update_task` (en curso, hecha o bloqueada).
-4. El usuario ve todo en Tareas y en la Oficina 3D, puede asignar o cancelar tareas, y es el único que aprueba propuestas.
+4. El usuario ve todo en Agentes (Equipo, Chat, Oficina 3D y Tareas), puede asignar o cancelar tareas, y es el único que aprueba propuestas.
 
 Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente, sin duplicados ni autoasignación, y nada se mueve con el sistema en pausa.
+
+## Chat de Agentes
+
+- Agentes → Chat muestra lo que el usuario habla con cada agente, lo que los agentes se dicen entre sí y lo que le reportan a Alma. `lib/chat.ts` lo arma con filas que ya existen (tareas, cierres de turno, propuestas) y con `agent_messages`.
+- El usuario puede escribirle a un agente. No se llama a ningún modelo: el agente lo recibe con `get_agent_brief` y contesta con `send_message` la próxima vez que trabaja desde Claude. Hasta entonces figura sin responder.
+- Una charla en Claude aparece solo si el agente la registra con `log_conversation`. Lo que se habló antes de que existiera esa herramienta no está.
+- Se rechazan mensajes con números de cuenta, tarjeta o IBAN. Un mensaje no aprueba propuestas ni cambia permisos. Límite: 60 mensajes de agentes por día.
+
+## Subsecciones
+
+En `public/tablero.html`, `SUBS` agrupa varias pantallas bajo una entrada del menú. Para sumar una: agregarla a la lista, definir `V.id` y enlazarla con `#id`. Las pestañas se dibujan solas.
 
 ## Kraken y vigilancia
 
