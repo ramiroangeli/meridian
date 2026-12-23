@@ -369,7 +369,7 @@
     var W = 1, H = 1, aspect = 1;
     var cur = { yaw: 0.38, phi: 0.82, dist: 40, t: new T.Vector3(0, 0.5, 0.8) }, goal = { yaw: 0.38, phi: 0.82, dist: 40, t: new T.Vector3(0, 0.5, 0.8) };
     function near(target) { var d = (target - goal.yaw) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return goal.yaw + d; }
-    function overview() { goal.t.set(0, 0.5, 0.8); goal.dist = aspect < 1 ? 66 : aspect < 1.5 ? 50 : 40; goal.phi = 0.82; goal.yaw = near(0.38); }
+    function overview() { goal.t.set(0, 0.5, 0.8); goal.dist = aspect < 1 ? 66 : aspect < 1.5 ? 50 : 44; goal.phi = 0.82; goal.yaw = near(0.38); }
     function goRoom(id) { var R = ROOMS.filter(function (r) { return r.id === id; })[0]; if (!R) return; goal.t.set(R.cx, 0.9, R.cz); goal.dist = aspect < 1 ? 19 : 13.5; goal.phi = 0.95; goal.yaw = near(0.3); mark(id); }
     function goAgent(code) { var s = byCode[code]; if (!s) return; goal.t.set(s.pos.x, 1.0, s.pos.z + 0.35); goal.dist = aspect < 1 ? 8.5 : 6; goal.phi = 1.12; goal.yaw = near(0.5); mark(s.room.id); }
     function select(code, fly) { selected = code; paint(); if (fly) goAgent(code); }
@@ -499,7 +499,9 @@
       try { renderer.dispose(); } catch (e) { }
       stage.innerHTML = "";
     }
-    return { update: update, select: select, goRoom: goRoom, overview: overview, dispose: dispose, resize: resize };
+    // Al abrir o cerrar el panel cambia el ancho: si se está en la vista general, se vuelve a encuadrar.
+    function refit() { resize(); if (chips.all.getAttribute("aria-pressed") === "true") overview(); }
+    return { update: update, select: select, goRoom: goRoom, overview: overview, dispose: dispose, resize: refit };
   }
 
   window.Oficina = { create: create, AREAS: AREAS, ROOMS: ROOMS.map(function (r) { return { id: r.id, area: r.area, name: r.name }; }) };
