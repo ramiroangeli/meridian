@@ -9,10 +9,17 @@ const sum = (m: Move[], k: string) => m.filter((x) => x.kind === k).reduce((t, x
 // Es un registro de movimientos sin saldo, así que nunca cambia el patrimonio.
 export async function importMoneyLover(uid: string, bytes: Uint8Array, save: boolean) {
   let parsed: ReturnType<typeof parseMoneyLover>;
-  try { parsed = parseMoneyLover(bytes); } catch (e) { if (e instanceof ParseError) throw new AccountError(e.message); throw e; }
+  const rates: Record<string, number> = {};
+  try {
+    for (const c of new Set(Object.values(parseMoneyLover(bytes).wallets).flat().map((m) => m.currency))) {
+      const r = await audPer(uid, c);
+      if (!r) throw new AccountError(`No hay cotización de ${c}. Sincronizá desde Sistema y volvé a probar.`, 422);
+      rates[c] = r;
+    }
+    parsed = parseMoneyLover(bytes, rates);
+  } catch (e) { if (e instanceof ParseError) throw new AccountError(e.message); throw e; }
   const plan: { name: string; id?: string; moves: Move[]; from: string; to: string; ids: string[]; known: number; gone: number }[] = [];
   for (const [wallet, moves] of Object.entries(parsed.wallets)) {
-    for (const c of new Set(moves.map((m) => m.currency))) if (!(await audPer(uid, c))) throw new AccountError(`No hay cotización de ${c}. Sincronizá desde Sistema y volvé a probar.`, 422);
     const name = `Money Lover: ${wallet}`, days = moves.map((m) => m.posted_on).sort(), from = days[0], to = days[days.length - 1], ids = moves.map((m) => m.external_id);
     const acc = (await q("select id, connection from accounts where user_id=$1 and name=$2", [uid, name]))[0];
     if (acc && acc.connection !== REGISTER_CONN) throw new AccountError(`Ya hay una cuenta con saldo llamada "${name}". Cambiá el nombre de la cartera o borrá esa cuenta.`, 409);

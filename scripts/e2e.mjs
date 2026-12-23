@@ -252,6 +252,10 @@ if (process.env.E2E_RESET === "1") {
   check("reimportar no duplica aunque cambie el Id", again.wallets[0].added === 0 && again.wallets[0].removed === 0 && (await state()).registers[0].count === 4);
   const fix = await (await ml([l1[0], l1[1], l1[3]], true)).json();
   check("quita lo que ya no está en el archivo", fix.wallets[0].removed === 1 && (await state()).registers[0].count === 3);
+  const net1 = (await call("get_overview")).data.patrimonio_neto;
+  const ars = await (await ml([`1\t06/${prev}\tTransporte\t-19,500\tARS\tTaxi\tPesos ML`, `2\t06/${prev}\tOtros ingresos\t975,000\tARS\tTransferencia desde AU\tPesos ML`], true)).json();
+  af = await state();
+  check("una segunda cartera en pesos convive con la primera", ars.wallets[0].income === 0 && af.registers.length === 2 && af.registers.some((r) => r.count === 3) && near(af.spending.rows.find((x) => x.c === "Transporte").total, 20) && (await call("get_overview")).data.patrimonio_neto === net1, JSON.stringify(ars).slice(0, 200));
   check("el registro no acepta saldo", (await call("record_balance", { account: "Money Lover: Prueba", native_amount: 1, source: src })).err);
   check("rechaza un archivo ajeno", (await fetch(BASE + "/api/import/moneylover", { method: "POST", body: "a,b\n1,2" })).status === 400);
   check("borra el ahorro cargado", (await pl({ action: "saving", month: ym, amount: null })).ok && !(await P()).saving.some((x) => x.month === ym));
