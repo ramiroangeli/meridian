@@ -1,4 +1,4 @@
-import { addTax, taxInput, taxView } from "./tax";
+import { addTax, billedInput, correctBilled, taxInput, taxView } from "./tax";
 import { scanMarket, setWatchlist, watchlist } from "./universe";
 import { marketSnapshot, placeTrade, closePosition, moveStop, reconcileLive, checkKeys } from "./live";
 import { z } from "zod";
@@ -46,7 +46,7 @@ async function findAgent(uid: string, code: string) {
 
 const taxOut = (t: Awaited<ReturnType<typeof taxView>>) => ({
   porcentaje: t.rate, por_ano_fiscal: t.years.map((y) => ({ ano: `${y.year}-${String(y.year + 1).slice(2)}`, facturado: y.billed, quince_por_ciento: y.due, separado: y.set })),
-  registros: t.entries.slice(0, 60).map((e) => ({ fecha: e.day, tipo: e.kind === "billed" ? "facturado" : "separado", monto: e.amount, nota: e.note })),
+  registros: t.entries.slice(0, 60).map((e) => ({ id: e.id, fecha: e.day, tipo: e.kind === "billed" ? "facturado" : "separado", monto: e.amount, ...(e.original != null && { importe_en_money_lover: e.original }), nota: e.note, origen: e.source === "import" ? "Money Lover" : "a mano" })),
 });
 
 export function registerTools(server: any) {
@@ -481,18 +481,28 @@ export function registerPlanTools(server: any) {
 
   server.registerTool("get_tax_log", {
     title: "Registro de impuestos",
-    description: "Lo que el usuario dijo que facturó y lo que separó para impuestos, por año fiscal australiano (julio a junio), en AUD. Aparta un 15% fijo por decisión suya: no estimes el impuesto real ni le avises que falta reserva.",
+    description: "Lo facturado, que sale solo de los movimientos de consultoría de Money Lover, y lo que el usuario dijo que separó para impuestos, por año fiscal australiano (julio a junio), en AUD. Aparta un 15% fijo por decisión suya: no estimes el impuesto real ni le avises que falta reserva.",
     inputSchema: z.object({}),
   }, async () => { const t = await taxView((await currentUser()).id); return ok(taxOut(t)); });
 
   server.registerTool("record_tax_entry", {
-    title: "Anotar facturado o separado",
-    description: "Anota un monto en AUD que el usuario dijo que facturó (billed) o que separó para impuestos (set_aside). Usala solo con montos que dio el usuario. No mueve dinero ni cambia el saldo de ninguna cuenta: si también dio el saldo nuevo, cargalo con record_balance.",
+    title: "Anotar lo separado para impuestos",
+    description: "Anota un monto en AUD que el usuario dijo que separó para impuestos. Lo facturado no se anota: sale de Money Lover. Usala solo con montos que dio el usuario. No mueve dinero ni cambia el saldo de ninguna cuenta: si también dio el saldo nuevo, cargalo con record_balance.",
     inputSchema: taxInput,
   }, async (e: any) => {
     const u = await currentUser();
     try { await addTax(u.id, "Claude (conector)", e); } catch (x) { if (x instanceof AccountError) return fail(x.message); throw x; }
     return ok({ anotado: true, ...taxOut(await taxView(u.id)) });
+  });
+
+  server.registerTool("correct_billed", {
+    title: "Corregir un importe facturado",
+    description: "Cambia cuánto cuenta una factura en el registro de impuestos, en AUD, si el usuario lo pidió. El id sale de get_tax_log. 0 la deja afuera y null vuelve al importe de Money Lover. No cambia el movimiento importado, y la corrección se conserva al volver a importar.",
+    inputSchema: billedInput,
+  }, async (c: any) => {
+    const u = await currentUser();
+    try { await correctBilled(u.id, "Claude (conector)", c); } catch (x) { if (x instanceof AccountError) return fail(x.message); throw x; }
+    return ok({ corregido: true, ...taxOut(await taxView(u.id)) });
   });
 
   server.registerTool("set_account_role", {

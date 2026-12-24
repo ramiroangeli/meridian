@@ -222,6 +222,12 @@ export const SCHEMA: string[] = [
      day text not null, kind text not null check (kind in ('billed','set_aside')),
      amount numeric not null, note text not null default '',
      created_at timestamptz not null default now())`,
+  // Importes de facturación corregidos por la persona. Van atados al movimiento importado, así que volver a importar no los pierde.
+  `create table if not exists tax_edits (
+     user_id uuid not null references users(id) on delete cascade,
+     account_id uuid not null references accounts(id) on delete cascade,
+     external_id text not null, amount numeric not null,
+     primary key (user_id, account_id, external_id))`,
   // Gastos fijos cargados a mano, y detectados que la persona descartó (hidden). Los detectados no se guardan: salen de los movimientos.
   `create table if not exists fixed_expenses (
      user_id uuid not null references users(id) on delete cascade,
@@ -235,4 +241,4 @@ export const SCHEMA: string[] = [
      source text not null, created_at timestamptz not null default now())`,
 ];
 
-export const TABLES = ["login_fails", "users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "fixed_expenses"];
+export const TABLES = ["login_fails", "users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "tax_edits", "fixed_expenses"];

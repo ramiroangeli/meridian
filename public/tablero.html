@@ -908,38 +908,50 @@ V.decisiones=function(){
   '<div class="grid" style="gap:12px;margin-bottom:18px">'+cards+'</div>'+
   '<section class="panel"><h2>Historial de acciones y autorizaciones</h2><div class="scroll"><table><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Resultado</th></tr>'+hist+'</table></div></section>';
 };
-/* Impuestos: registro de lo facturado y lo separado, con un porcentaje fijo. Sin estimar el impuesto real ni avisar si falta. */
+/* Impuestos: lo facturado, que sale de Money Lover y se puede corregir, y lo separado, que se anota. Con un porcentaje fijo. Sin estimar el impuesto real ni avisar si falta. */
 function fyName(y){return y+"-"+String(y+1).slice(2);}
+function taxRow(e){
+  var b=e.kind==="billed",ml=e.source==="import",when=dm(e.day),fixed=e.original!==null&&e.original!==undefined;
+  return '<tr><td class="num nw">'+dm(e.day)+"/"+e.day.slice(2,4)+'</td><td>'+(b?"Facturado":"Separado")+(e.note?'<br><span class="sub">'+esc(e.note)+'</span>':'')+(fixed?'<br><span class="sub">En Money Lover: '+money2(e.original)+'</span>':'')+'</td>'+
+    '<td class="r num nw">'+money2(e.amount)+'</td><td class="r nw">'+
+    (USER.demo?'':ml?'<button type="button" class="btn small" data-txfix="'+e.id+'" aria-expanded="'+(state.txFix===e.id)+'" aria-label="Corregir lo facturado del '+when+'">Corregir</button>':'<button type="button" class="btn small" data-txdel="'+e.id+'" aria-label="Borrar '+(b?"facturado":"separado")+' del '+when+'">Borrar</button>')+'</td></tr>'+
+    (ml&&state.txFix===e.id?'<tr><td colspan="4"><form id="fixTax" class="tform" data-id="'+e.id+'"><label>Importe correcto, AUD<input id="tf-fix" type="number" min="0" step="any" inputmode="decimal" required value="'+esc(state.txFixV===undefined?Math.round(e.amount*100)/100:state.txFixV)+'"></label><div class="wide tform-acts" style="flex-wrap:wrap"><button class="btn primary" type="submit">Guardar</button>'+(fixed?'<button type="button" class="btn" data-txback="'+e.id+'">Volver al de Money Lover</button>':'')+'<button type="button" class="btn" data-txclose>Cerrar</button><span id="tf-fmsg" role="status"></span></div><p class="sub wide" style="margin:0">Con 0 no cuenta. Solo cambia este registro, no Caja.</p></form></td></tr>':'');
+}
 V.fiscal=function(){
   var tax=ACCOUNTS.filter(function(a){return a.role==="tax"&&a.age<NO_DATA;}),rsv=sum(tax,function(a){return a.aud;}),y=TAX.years[0],p=nf0.format(TAX.rate*100)+"%",d=state.tdx||{},E=TAX.entries;
   var tile=function(k,v,n){return '<div class="tile"><div class="k">'+k+'</div><div class="v">'+money(v)+'</div><div class="d">'+n+'</div></div>';};
   return '<div class="grid g-4" style="margin-bottom:16px">'+tile("Facturado",y.billed,"Año fiscal "+fyName(y.year)+", desde julio")+tile("El "+p,y.due,"De lo facturado")+tile("Separado",y.set,"Lo que anotaste en el año")+
    tile("Saldo apartado",rsv,tax.length?esc(tax.map(function(a){return a.n;}).join(", "))+", "+ageText(tax.reduce(function(m,a){return Math.max(m,a.age);},0)):'Marcá una cuenta como Impuestos en <a href="#plan">Plan</a>')+'</div>'+
-  '<div class="grid g-2"><section class="panel"><h2>Anotar</h2><p class="sub">Es un registro: no mueve dinero ni cambia el saldo de tus cuentas.</p>'+
-   (USER.demo?emptyBox("Se activa al empezar con tus datos."):'<form id="taxForm" class="tform"><label>Qué hiciste<select id="tx-kind">'+optList(["billed","set_aside"],d.kind||"billed",{billed:"Facturé",set_aside:"Separé para impuestos"})+'</select></label><label>Monto, AUD<input id="tx-amount" type="number" min="0" step="any" inputmode="decimal" required value="'+esc(d.amount||"")+'"></label><label>Fecha<input id="tx-day" type="date" max="'+today()+'" required value="'+esc(d.day||today())+'"></label><label>Nota, opcional<input id="tx-note" maxlength="80" autocomplete="off" value="'+esc(d.note||"")+'"></label><div class="wide tform-acts"><button class="btn primary" type="submit">Anotar</button><span id="tx-msg" role="status"></span></div></form>')+
+  '<div class="grid g-2"><section class="panel"><h2>Anotar lo que separaste</h2><p class="sub">Es un registro: no mueve dinero ni cambia el saldo de tus cuentas.</p>'+
+   (USER.demo?emptyBox("Se activa al empezar con tus datos."):'<form id="taxForm" class="tform"><label>Monto, AUD<input id="tx-amount" type="number" min="0" step="any" inputmode="decimal" required value="'+esc(d.amount||"")+'"></label><label>Fecha<input id="tx-day" type="date" max="'+today()+'" required value="'+esc(d.day||today())+'"></label><label>Nota, opcional<input id="tx-note" maxlength="80" autocomplete="off" value="'+esc(d.note||"")+'"></label><div class="wide tform-acts"><button class="btn primary" type="submit">Anotar</button><span id="tx-msg" role="status"></span></div></form>')+
    (TAX.years.length>1?'<h3 style="margin:20px 0 4px;font-size:15px">Años anteriores</h3><div class="scroll"><table><tr><th>Año fiscal</th><th class="r">Facturado</th><th class="r">El '+p+'</th><th class="r">Separado</th></tr>'+TAX.years.slice(1).map(function(x){return '<tr><td>'+fyName(x.year)+'</td><td class="r num nw">'+money(x.billed)+'</td><td class="r num nw">'+money(x.due)+'</td><td class="r num nw">'+money(x.set)+'</td></tr>';}).join("")+'</table></div>':'')+'</section>'+
-  '<section class="panel"><h2>Registro</h2>'+(E.length?'<div class="scroll"><table><tr><th>Fecha</th><th>Qué</th><th class="r">Monto</th><th></th></tr>'+E.slice(0,state.taxAll?E.length:12).map(function(e){return '<tr><td class="num nw">'+e.day.split("-").reverse().map(Number).join("/")+'</td><td>'+(e.kind==="billed"?"Facturado":"Separado")+(e.note?'<br><span class="sub">'+esc(e.note)+'</span>':'')+'</td><td class="r num nw">'+money2(e.amount)+'</td><td class="r"><button type="button" class="btn small" data-txdel="'+e.id+'" aria-label="Borrar '+(e.kind==="billed"?"facturado":"separado")+' del '+dm(e.day)+'">Borrar</button></td></tr>';}).join("")+'</table></div>'+(E.length>12&&!state.taxAll?'<p style="margin:12px 0 0"><button type="button" class="btn small" data-txall>Ver los '+E.length+'</button></p>':''):emptyBox("Todavía no anotaste nada."))+'<p class="sub" id="tx-dmsg" role="status" style="margin:8px 0 0"></p></section></div>'+
+  '<section class="panel"><h2>Registro</h2><p class="sub">Lo facturado sale de tus ingresos de consultoría en Money Lover y se actualiza al importar. Si corregís un importe acá, la corrección se conserva.</p>'+(E.length?'<div class="scroll"><table><tr><th>Fecha</th><th>Qué</th><th class="r">Monto</th><th></th></tr>'+E.slice(0,state.taxAll?E.length:12).map(taxRow).join("")+'</table></div>'+(E.length>12&&!state.taxAll?'<p style="margin:12px 0 0"><button type="button" class="btn small" data-txall>Ver los '+E.length+'</button></p>':''):emptyBox('Todavía no hay nada. Importá Money Lover en <a href="#caja">Caja</a>.'))+'<p class="sub" id="tx-dmsg" role="status" style="margin:8px 0 0"></p></section></div>'+
   (FISCAL.length?(USER.demo?'<div class="sim" style="margin-top:16px">Fechas de ejemplo para mostrar el formato.</div>':'')+'<section class="panel" style="margin-top:16px"><h2>Calendario fiscal</h2><p class="sub">Próximos 12 meses, por jurisdicción.</p><div class="scroll"><table><tr><th>Fecha</th><th>Jurisdicción</th><th>Obligación</th><th>Estado</th></tr>'+
    FISCAL.map(function(f){return '<tr><td class="num" style="white-space:nowrap">'+f.d+'</td><td>'+zoneName(f.j)+'</td><td>'+esc(f.t)+'</td><td>'+(f.s==="appr"?pill("Requiere confirmación","warn","▲"):pill("Programado","idle","◷"))+'</td></tr>';}).join("")+'</table></div></section>':'');
 };
 // Clics, cambios y envíos de Impuestos y Gastos fijos. Devuelven true si el evento era suyo.
 function logClick(t){
-  var b=t.closest("[data-txdel],[data-txall],[data-fxhide],[data-fxshow]");if(!b)return false;
+  var b=t.closest("[data-txdel],[data-txall],[data-txfix],[data-txback],[data-txclose],[data-fxhide],[data-fxshow]");if(!b)return false;
   var d=b.dataset,again=function(){b.disabled=false;},none=function(){};
   if("txall" in d){state.taxAll=true;render();return true;}
+  if("txfix" in d||"txclose" in d){state.txFix="txfix" in d&&state.txFix!==d.txfix?d.txfix:null;state.txFixV=undefined;render();var fi=document.getElementById("tf-fix");if(fi)fi.focus();return true;}
   b.disabled=true;
+  if("txback" in d){send("/api/tax","POST",{action:"correct",id:d.txback,amount:null},document.getElementById("tf-fmsg"),function(){state.txFix=null;},again);return true;}
   if("txdel" in d){send("/api/tax","POST",{action:"delete",id:d.txdel},document.getElementById("tx-dmsg"),none,again);return true;}
   send("/api/fixed","POST","fxhide" in d?{action:"hide",key:d.fxhide}:{action:"show",key:d.fxshow},document.getElementById("fx-msg"),none,again);return true;
 }
 function logInput(t){
-  if(t.closest("#taxForm")){state.tdx={kind:val("tx-kind"),amount:val("tx-amount"),day:val("tx-day"),note:val("tx-note")};return true;}
+  if(t.closest("#fixTax")){state.txFixV=val("tf-fix");return true;}
+  if(t.closest("#taxForm")){state.tdx={amount:val("tx-amount"),day:val("tx-day"),note:val("tx-note")};return true;}
   if(t.closest("#fixForm")){state.fdraft={name:val("fx-name"),amount:val("fx-amount"),every:val("fx-every"),next:val("fx-next")};return true;}
   return false;
 }
 function logSubmit(f){
+  if(f.id==="fixTax"){var fb=f.querySelector("button[type=submit]");fb.disabled=true;
+    send("/api/tax","POST",{action:"correct",id:f.dataset.id,amount:numOr(val("tf-fix"))},document.getElementById("tf-fmsg"),function(){state.txFix=null;state.txFixV=undefined;},function(){fb.disabled=false;});return true;}
   var tax=f.id==="taxForm";if(!tax&&f.id!=="fixForm")return false;
   var btn=f.querySelector("button[type=submit]");btn.disabled=true;
-  send(tax?"/api/tax":"/api/fixed","POST",tax?{action:"add",entry:{kind:val("tx-kind"),amount:numOr(val("tx-amount")),day:val("tx-day"),note:val("tx-note")}}:{action:"add",item:{name:val("fx-name"),amount:numOr(val("fx-amount")),every:val("fx-every"),next:val("fx-next")}},
+  send(tax?"/api/tax":"/api/fixed","POST",tax?{action:"add",entry:{amount:numOr(val("tx-amount")),day:val("tx-day"),note:val("tx-note")}}:{action:"add",item:{name:val("fx-name"),amount:numOr(val("fx-amount")),every:val("fx-every"),next:val("fx-next")}},
     document.getElementById(tax?"tx-msg":"fx-msg"),function(){if(tax)state.tdx=null;else state.fdraft=null;},function(){btn.disabled=false;});
   return true;
 }
