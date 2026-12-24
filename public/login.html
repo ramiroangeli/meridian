@@ -15,6 +15,6 @@ button{background:var(--accent);color:var(--accent-ink);border-color:transparent
 <script>
 document.getElementById("f").addEventListener("submit",function(e){e.preventDefault();
   fetch("/api/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:document.getElementById("pw").value})})
-  .then(function(r){if(r.ok){location.href="/";}else{document.getElementById("err").textContent="Contraseña incorrecta. Probá de nuevo.";}})
+  .then(function(r){if(r.ok){location.href="/";}else{document.getElementById("err").textContent=r.status===429?"Demasiados intentos. Esperá 15 minutos y probá de nuevo.":"Contraseña incorrecta. Probá de nuevo.";}})
   .catch(function(){document.getElementById("err").textContent="No se pudo conectar. Revisá tu conexión.";});});
 </script></body></html>

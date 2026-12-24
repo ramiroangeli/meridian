@@ -205,6 +205,10 @@ check("en pausa, no se crean propuestas", (await call("create_proposal", { agent
 await post("/api/pause", { paused: false });
 check("reanudado", (await state()).paused === false);
 
+const tries = [];
+for (let i = 0; i < 9; i++) tries.push((await post("/api/login", { password: "incorrecta" })).status);
+check("frena a quien prueba contraseñas", tries[8] === 429 && tries.every((x) => x === 401 || x === 429), tries.join(" "));
+
 // ---------- datos reales: solo con E2E_RESET=1, porque borra los datos de ejemplo ----------
 if (process.env.E2E_RESET === "1") {
   const SECRET = process.env.KRAKEN_API_SECRET, D = 86400;

@@ -229,6 +229,10 @@ export const SCHEMA: string[] = [
      every text not null default 'month', next_on text, hidden boolean not null default false,
      created_at timestamptz not null default now(),
      primary key (user_id, key))`,
+  // Intentos fallidos de ingreso, para frenar a quien prueba contraseñas. La dirección se guarda resumida.
+  `create table if not exists login_fails (
+     id uuid primary key default gen_random_uuid(),
+     source text not null, created_at timestamptz not null default now())`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "fixed_expenses"];
+export const TABLES = ["login_fails", "users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "fixed_expenses"];

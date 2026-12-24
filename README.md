@@ -1,8 +1,37 @@
-# Meridiano
+# Meridian
 
-Finanzas personales entre países, con agentes. Versión 0.2: base de datos, conector MCP y tablero en vivo.
+Mi sistema de finanzas personales: todas mis cuentas, de distintos países y monedas, en un solo lugar. Lo estoy construyendo yo, [Ramiro](https://github.com/ramiroangeli).
 
-## Cómo funciona
+![Pantalla de inicio de Meridian, con el total en tres monedas y el reparto por cuenta](docs/img/inicio.jpg)
+
+## Qué hace
+
+- **Un solo total.** Reúne bancos, brókers, billeteras y cripto, y muestra el patrimonio en dólares australianos, dólares estadounidenses y euros.
+- **Mes a mes.** Guarda la historia de cada cuenta y avisa cuando un saldo quedó viejo.
+- **Gastos claros.** Muestra en qué se va el dinero, por categoría y en el período que elija.
+- **Un equipo de agentes de IA.** Leen los datos, preparan el cierre del mes y dejan propuestas. La decisión siempre es mía.
+
+| Cuentas | Gastos |
+| --- | --- |
+| ![Cuentas agrupadas por entidad](docs/img/cuentas.jpg) | ![Gastos por mes y por categoría](docs/img/gastos.jpg) |
+
+Los agentes trabajan en una oficina 3D, donde se ve en qué está cada uno:
+
+![Oficina 3D con las áreas del equipo de agentes](docs/img/agentes.jpg)
+
+## Cómo está hecho
+
+Next.js, TypeScript y PostgreSQL, publicado en Vercel. Los agentes son de Claude y se conectan por MCP (Model Context Protocol).
+
+Los saldos llegan por conexión de solo lectura donde la entidad lo permite. El resto se actualiza una vez por mes.
+
+## Estado
+
+En desarrollo. **Todas las cifras de las capturas son inventadas**, y el repositorio no contiene datos reales ni claves: viven en la base de datos y en las variables del servidor.
+
+## Guía técnica
+
+### Cómo funciona
 
 - **Este sistema** guarda los datos, aplica los permisos, registra cada acción y muestra el tablero y la sala 3D.
 - **Tu Claude** es el motor de los agentes. Se conecta por MCP, lee datos, registra ejecuciones y deja propuestas.
@@ -10,7 +39,7 @@ Finanzas personales entre países, con agentes. Versión 0.2: base de datos, con
 
 No hay llamadas a una API de modelo: el costo de IA es la suscripción de Claude de cada usuario. Las respuestas del chat despiertan una tarea de ese mismo Claude.
 
-## Probarlo en tu computadora
+### Probarlo en tu computadora
 
 ```bash
 npm install
@@ -20,14 +49,14 @@ npm test                          # 18 comprobaciones de punta a punta, con el s
 
 Sin `DATABASE_URL` usa una base Postgres embebida en `.data/` y carga datos de ejemplo. En local, el tablero queda abierto y el token del conector es `dev-token`.
 
-## Desplegar en Vercel
+### Desplegar en Vercel
 
 1. Subí el repo a GitHub e importalo en Vercel.
 2. Agregá una base Postgres (Supabase o Neon). Definí `DATABASE_URL` con la cadena de conexión del pooler; con la integración de Vercel alcanza `POSTGRES_URL`.
 3. Definí `APP_PASSWORD`, `SESSION_SECRET` y `MCP_TOKEN` (ver `.env.example`). Usá valores largos y aleatorios.
 4. En el primer pedido se crean las tablas y los datos de ejemplo.
 
-## Conectar Claude
+### Conectar Claude
 
 Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU_MCP_TOKEN/mcp` y pedile: "revisá el estado del sistema en Meridiano".
 
@@ -43,7 +72,7 @@ Agregá un conector personalizado con la dirección `https://TU-DOMINIO/api/k/TU
 | `send_message`, `log_conversation` | Mensajes de un agente al usuario o a un colega, y registro de una charla en Claude |
 | `create_proposal`, `list_proposals`, `list_events` | Propuestas para tu decisión e historial |
 
-## Estructura
+### Estructura
 
 ```
 lib/schema.ts      tablas (todas con user_id, listas para varios usuarios)
@@ -61,15 +90,13 @@ public/estilo.js     ventana de Apariencia y animaciones compartidas
 scripts/e2e.mjs    prueba de punta a punta
 ```
 
-## Límites conocidos de esta versión
+### Límites conocidos de esta versión
 
-- Probado con la base embebida. El camino con Postgres real (`pg`) todavía no se ejecutó.
-- El conector se probó con el cliente MCP oficial, no con la app de Claude.
 - El token en la URL sirve para un solo usuario. Antes de sumar terceros hay que pasar a OAuth.
 - Los límites de la política de inversión, el calendario fiscal y los costos son valores de ejemplo.
 - El tablero solo importa CSV de Money Lover. Los movimientos de los bancos entran por el conector.
 
-## Cómo se coordinan los agentes
+### Cómo se coordinan los agentes
 
 Los chats de Claude no se hablan entre sí. Se coordinan a través de Meridiano, como un equipo que trabaja con tickets:
 
@@ -80,14 +107,14 @@ Los chats de Claude no se hablan entre sí. Se coordinan a través de Meridiano,
 
 Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente, sin duplicados ni autoasignación, y nada se mueve con el sistema en pausa.
 
-## Chat de Agentes
+### Chat de Agentes
 
 - Agentes → Chat muestra lo que el usuario habla con cada agente, lo que los agentes se dicen entre sí y lo que le reportan a Alma. `lib/chat.ts` lo arma con filas que ya existen (tareas, cierres de turno, propuestas) y con `agent_messages`.
 - El usuario puede escribirle a un agente. Con las respuestas automáticas configuradas, la app avisa a su Claude y el agente contesta solo. Sin ellas, lo recibe con `get_agent_brief` y contesta la próxima vez que trabaja desde Claude.
 - Una charla en Claude aparece solo si el agente la registra con `log_conversation`. Lo que se habló antes de que existiera esa herramienta no está.
 - Se rechazan mensajes con números de cuenta, tarjeta o IBAN. Un mensaje no aprueba propuestas ni cambia permisos. Límite: 60 mensajes de agentes por día.
 
-## Respuestas automáticas
+### Respuestas automáticas
 
 Cuando el usuario escribe en el chat, la app dispara una [tarea programada de Claude](https://code.claude.com/docs/en/routines) por su API. Usa el plan de Claude del usuario, no la API paga.
 
@@ -106,7 +133,7 @@ Configuración:
 
 Las tareas con disparador API están en versión preliminar y pueden cambiar. Prueba con un Claude simulado: `WAKE_PORT` en `scripts/e2e.mjs`.
 
-## Cierre mensual y avisos
+### Cierre mensual y avisos
 
 - Bruno hace el cierre el día 1, con las capturas y el CSV que pasa el usuario. `get_monthly_close` trae los números y él deja un resumen en el chat.
 - Alma revisa una vez por semana con `get_alerts` y escribe solo por tres motivos: un gasto fuera de lo normal, la actualización del mes sin hacer desde el día 8, o una propuesta que espera decisión.
@@ -114,11 +141,11 @@ Las tareas con disparador API están en versión preliminar y pueden cambiar. Pr
 - Lo avisado queda en `agent_notices` y no se repite. Un saldo a mano de hace días no genera avisos.
 - Las instrucciones de Alma y Bruno se actualizan solas desde `lib/org.ts`.
 
-## Subsecciones
+### Subsecciones
 
 En `public/tablero.html`, `SUBS` agrupa varias pantallas bajo una entrada del menú. Para sumar una: agregarla a la lista, definir `V.id` y enlazarla con `#id`. Las pestañas se dibujan solas.
 
-## Kraken y vigilancia
+### Kraken y vigilancia
 
 - `lib/kraken.ts`: cliente de solo lectura (saldos y órdenes abiertas). No tiene funciones para operar ni retirar.
 - `lib/rules.ts`: reglas sin IA. Caída de más de 15% en 7 días despierta a Freya; suba de más de 25%, a Elio; una orden abierta hace más de 7 días, a Gael; reserva fiscal corta, a Inés. Si ese agente todavía no trabaja, la alerta le llega a Alma.
@@ -129,7 +156,7 @@ Variables nuevas en Vercel: `KRAKEN_API_KEY`, `KRAKEN_API_SECRET` (clave exclusi
 
 Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas) y `npm test` con el servidor en marcha. Con `E2E_RESET=1` y un Kraken simulado se prueba también el paso a datos reales.
 
-## Cuentas cargadas a mano
+### Cuentas cargadas a mano
 
 - En Cuentas se agregan bancos, brókers y billeteras, con o sin saldo, y se actualiza el saldo de cada una con su fecha. Las de Kraken se cargan solas y no se editan.
 - La conversión a AUD usa AUD/USD y EUR/USD de Kraken y, para el peso, el dólar oficial de la API pública del BCRA. Para otra moneda hay que indicar el equivalente. El historial conserva la conversión del día en que se cargó cada saldo; el total de hoy usa el último cambio.
@@ -137,14 +164,14 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Un auto u otro bien se carga con la clase "Otros bienes" y su valor estimado: suma al patrimonio y no genera avisos por antigüedad.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
 
-## Impuestos y gastos fijos
+### Impuestos y gastos fijos
 
 - **Impuestos** es un registro: lo que el usuario facturó y lo que separó, por año fiscal australiano, con un 15% fijo (`TAX_RATE`, en `lib/tax-calc.ts`). No estima el impuesto real, no avisa si falta y no cambia saldos ni la caja. Se anota en la pantalla o con `record_tax_entry`; `get_tax_log` lo lee.
 - **Gastos fijos**, en Caja, salen solos de los movimientos: misma nota (o misma categoría y monto), frecuencia semanal, quincenal o mensual y monto parecido. Reconoce "cuota 3/12" y deja de esperarla al terminar. Si uno deja de aparecer en lo cargado, pasa a "Ya no se pagan". Se puede descartar uno detectado o agregar otro a mano.
 - La previsión de Caja resta solo los fijos que se conocen: no supone ingresos ni otros gastos.
 - Reglas en `lib/fixed-calc.ts`; pruebas en `scripts/fijos-test.mjs`.
 
-## Gastos de Money Lover
+### Gastos de Money Lover
 
 - En Caja se sube la exportación CSV de Money Lover. Se importa al elegir el archivo. Solo pide confirmar si va a quitar movimientos ya importados.
 - Cada cartera queda como un registro de movimientos sin saldo: alimenta ingresos y gastos, pero no el patrimonio.
@@ -152,7 +179,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Los traspasos y la compra o venta de vehículos no cuentan como ingreso ni gasto. Las devoluciones de compras descuentan gasto. Las reglas están en `lib/moneylover-parse.ts`.
 - Si también se importan los movimientos del banco donde se pagan esos gastos, se contarían dos veces.
 
-## Estilo
+### Estilo
 
 - Tarjetas de vidrio sobre un fondo de color difuso. En Apariencia, arriba a la derecha, se eligen tema, color del fondo (siete combinaciones o uno propio) e intensidad. Queda guardado en ese navegador.
 - El color elegido se lleva siempre a la misma luminosidad, para que el texto se lea con cualquiera.
@@ -160,7 +187,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Respeta las preferencias del sistema de menos movimiento, menos transparencia y más contraste.
 - Para una pantalla nueva alcanza con las clases `panel` o `glass`, `tabs` o `subnav`, y un botón con `id` y `aria-expanded` para lo que se abre.
 
-## Inicio
+### Inicio
 
 - Es la primera pantalla: total en AUD, USD y EUR, por tipo de activo y por lugar, valor de cada cuenta mes a mes, gastos, pendientes, cripto y tus ETF. `get_dashboard` da lo mismo por el conector.
 - La moneda se elige arriba a la derecha y queda recordada en ese navegador. Todo se convierte al último cambio leído, también los meses anteriores: así la moneda elegida no cambia la comparación entre meses.
@@ -171,7 +198,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Al abrirla se leen Kraken y las cotizaciones, como máximo cada 30 minutos (`/api/refresh`). Esa lectura no corre reglas ni toca el trading. Las cuentas cargadas a mano conservan su fecha.
 - `lib/panel-calc.ts` tiene los cálculos, `scripts/panel-test.mjs` sus pruebas y `public/inicio.js` los gráficos.
 
-## Gastos
+### Gastos
 
 - Cuánto se fue en cada categoría en el período que elijas: este mes, el pasado, el año, 12 meses, todo, un mes o año puntual, o dos fechas. Cada categoría se abre y muestra sus movimientos.
 - Suma todas las carteras con movimientos. Si hay más de una, se puede ver cada una por separado. Los montos en otra moneda se convierten al último cambio leído.
@@ -179,7 +206,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Un traspaso cuya nota nombra a Argentina o Paraguay se muestra como dinero enviado para ese viaje, en Gastos, Caja, Plan e Inicio. No suma como gasto ni antes ni después de cargar el detalle en la moneda de allá: lo que cuenta es ese detalle. Los países están en `DESTINATIONS`, en `lib/moneylover-parse.ts`.
 - `/api/spending` entrega los movimientos y `public/gastos.js` filtra y dibuja. Sus pruebas están en `scripts/gastos-test.mjs`.
 
-## Plan
+### Plan
 
 - Muestra cuánto hay y cómo está repartido: por segmento, por destino del dinero y por posición de ETF y acciones. No lo compara con porcentajes ideales ni topes, por decisión del usuario.
 - Cada cuenta tiene un destino: gasto diario, impuestos, reserva de emergencia, meta con fecha o invertible. Sin elección, se deduce solo lo evidente. Lo que no es dinero ni inversión (un vehículo, por ejemplo) figura como "Otros bienes".
@@ -187,7 +214,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - El ahorro del mes sale de los movimientos, convertidos a AUD con la última cotización, o de un monto cargado a mano, que tiene prioridad.
 - `lib/plan-calc.ts` tiene los cálculos y `scripts/plan-test.mjs`, sus pruebas. Herramientas: `get_plan`, `set_saving_goal`, `set_account_role`, `record_positions`.
 
-## Trading (modo simulado)
+### Trading (modo simulado)
 
 - `lib/strategy.ts`: motor puro. Tendencia diaria sobre BTC/AUD: entra con cierre sobre la media de 50 días y el máximo de 20; sale bajo la media o por stop (móvil de 3 ATR, nunca por debajo del precio que protege el piso). Decide al cierre y ejecuta en la apertura siguiente, con 0,4% de comisión y 0,1% de deslizamiento.
 - Mandato: capital, piso y objetivo los fija solo el usuario. Al objetivo vende todo y pasa a USDC; sin margen sobre el piso, termina en AUD. Un hueco de precio puede perforar el piso y queda registrado.
@@ -195,7 +222,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - `lib/trading.ts`: el paso diario lo corre la vigilancia. No hay código que envíe órdenes reales.
 - Agente M, Teo Varela (Head of Trading), con las herramientas `get_trading_status` y `simulate_trading_plan`.
 
-## Mandato con dinero real (Teo)
+### Mandato con dinero real (Teo)
 
 - Está apagado mientras no haya un mandato real activo: el servidor rechaza toda orden. Solo el usuario lo inicia, desde el tablero.
 - Dos claves de Kraken: `KRAKEN_API_KEY/SECRET` (solo consulta) y `KRAKEN_TRADE_KEY/SECRET` (crear, modificar y cancelar órdenes; **nunca** retiro ni depósito).
@@ -206,7 +233,7 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Herramientas MCP de Teo: `market_snapshot`, `place_trade`, `close_position`, `update_stop`, `refresh_trading`, `check_trading_keys`.
 - Pruebas: `npm run test:unit` (incluye `scripts/risk-test.mjs`) y `npm test` con el Kraken simulado (órdenes, stops, take profit, objetivo y USDC).
 
-### Universo abierto y Nora (agente N)
+#### Universo abierto y Nora (agente N)
 - Universo: pares al contado de Kraken contra AUD o USD, sin fiat ni estables (`lib/universe.ts`). BTC, ETH, SOL y XRP se operan contra AUD; el resto contra USD si existe.
 - La caja del mandato tiene saldo en AUD y en USD; el motor convierte con AUD/USD cuando hace falta. Todo control de riesgo se hace en AUD; stops y take profits van en la moneda del par.
 - BTC, ETH, SOL y XRP siempre operables; cualquier otra moneda solo si está en la lista vigente de Nora (`set_watchlist`, hasta 10, vence a los 4 días).
