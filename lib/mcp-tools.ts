@@ -1,3 +1,4 @@
+import { addTax, taxInput, taxView } from "./tax";
 import { scanMarket, setWatchlist, watchlist } from "./universe";
 import { marketSnapshot, placeTrade, closePosition, moveStop, reconcileLive, checkKeys } from "./live";
 import { z } from "zod";
@@ -42,6 +43,11 @@ async function findAgent(uid: string, code: string) {
   const r = await q("select id, code, name from agents where user_id=$1 and code=upper($2)", [uid, code]);
   return r[0] as { id: string; code: string; name: string } | undefined;
 }
+
+const taxOut = (t: Awaited<ReturnType<typeof taxView>>) => ({
+  porcentaje: t.rate, por_ano_fiscal: t.years.map((y) => ({ ano: `${y.year}-${String(y.year + 1).slice(2)}`, facturado: y.billed, quince_por_ciento: y.due, separado: y.set })),
+  registros: t.entries.slice(0, 60).map((e) => ({ fecha: e.day, tipo: e.kind === "billed" ? "facturado" : "separado", monto: e.amount, nota: e.note })),
+});
 
 export function registerTools(server: any) {
   server.registerTool("get_system_status", {
@@ -471,6 +477,22 @@ export function registerPlanTools(server: any) {
     const u = await currentUser();
     await setGoal(u.id, "Claude (conector)", g);
     return ok({ guardado: true, ahorro_extra: g });
+  });
+
+  server.registerTool("get_tax_log", {
+    title: "Registro de impuestos",
+    description: "Lo que el usuario dijo que facturó y lo que separó para impuestos, por año fiscal australiano (julio a junio), en AUD. Aparta un 15% fijo por decisión suya: no estimes el impuesto real ni le avises que falta reserva.",
+    inputSchema: z.object({}),
+  }, async () => { const t = await taxView((await currentUser()).id); return ok(taxOut(t)); });
+
+  server.registerTool("record_tax_entry", {
+    title: "Anotar facturado o separado",
+    description: "Anota un monto en AUD que el usuario dijo que facturó (billed) o que separó para impuestos (set_aside). Usala solo con montos que dio el usuario. No mueve dinero ni cambia el saldo de ninguna cuenta: si también dio el saldo nuevo, cargalo con record_balance.",
+    inputSchema: taxInput,
+  }, async (e: any) => {
+    const u = await currentUser();
+    try { await addTax(u.id, "Claude (conector)", e); } catch (x) { if (x instanceof AccountError) return fail(x.message); throw x; }
+    return ok({ anotado: true, ...taxOut(await taxView(u.id)) });
   });
 
   server.registerTool("set_account_role", {

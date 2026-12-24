@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 37 && !tools.includes("get_chat_inbox"), tools.join(", "));
+check("lista de herramientas", tools.length === 39 && !tools.includes("get_chat_inbox"), tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -47,6 +47,28 @@ check("propuesta aparece en el tablero", (await state()).props.some((p) => p.id 
 check("persona la resuelve desde el tablero", (await post("/api/proposals/" + prop.data.proposal_id, { action: "reject" })).ok);
 check("no se resuelve dos veces", (await post("/api/proposals/" + prop.data.proposal_id, { action: "approve" })).status === 409);
 check("queda en el historial", (await state()).history.some((h) => h.what.includes(title)));
+
+// ---------- impuestos y gastos fijos ----------
+const taxNote = "Prueba " + String(Date.now()).slice(-5), before = await state(), entry = { kind: "billed", amount: 1000, day: "2026-11-05", note: taxNote };
+const tx1 = await call("record_tax_entry", entry), after = await state(), ty = (s) => s.tax.years.find((y) => y.year === 2026) ?? { billed: 0, due: 0, set: 0 };
+check("anota lo facturado y calcula el 15%", !tx1.err && Math.abs(ty(after).billed - ty(before).billed - 1000) < 1e-6 && Math.abs(ty(after).due - ty(before).due - 150) < 1e-6, tx1.text.slice(0, 80));
+check("el registro no cambia saldos ni ingresos", JSON.stringify(after.flow) === JSON.stringify(before.flow) && after.accounts.reduce((t, a) => t + a.aud, 0) === before.accounts.reduce((t, a) => t + a.aud, 0));
+check("no anota dos veces lo mismo", (await call("record_tax_entry", entry)).err && (await post("/api/tax", { action: "add", entry })).status === 409);
+check("rechaza fecha futura, monto cero y números de cuenta", (await post("/api/tax", { action: "add", entry: { ...entry, day: "2099-01-01" } })).status === 400 && (await post("/api/tax", { action: "add", entry: { ...entry, amount: 0 } })).status === 400 && (await post("/api/tax", { action: "add", entry: { ...entry, note: "cuenta 1234 5678 9012" } })).status === 400);
+const mineTax = (s) => s.tax.entries.filter((e) => e.note === taxNote);
+check("se borra desde el tablero", (await post("/api/tax", { action: "delete", id: mineTax(after)[0].id })).ok && mineTax(await state()).length === 0);
+
+const fxName = "Fijo " + String(Date.now()).slice(-5), fxDay = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+check("agrega un gasto fijo", (await post("/api/fixed", { action: "add", item: { name: fxName, amount: 50, every: "week", next: fxDay } })).ok);
+const fx1 = (await state()).fixed, fxi = fx1.active.find((f) => f.name === fxName);
+check("aparece con sus próximos pagos", fxi?.next === fxDay && fx1.next.filter((x) => x.name === fxName).length === 4 && Math.abs(fx1.due[0].aud - before.fixed.due[0].aud - 200) < 1e-6);
+check("se borra", (await post("/api/fixed", { action: "hide", key: fxi.key })).ok && !(await state()).fixed.active.some((f) => f.name === fxName));
+const auto = before.fixed.active.find((f) => !f.manual) ?? before.fixed.ended[0];
+if (auto) {
+  await post("/api/fixed", { action: "hide", key: auto.key }); const h1 = (await state()).fixed;
+  await post("/api/fixed", { action: "show", key: auto.key }); const h2 = (await state()).fixed;
+  check("uno detectado se descarta y se recupera", h1.hidden.some((f) => f.key === auto.key) && !h1.active.concat(h1.ended).some((f) => f.key === auto.key) && h2.active.concat(h2.ended).some((f) => f.key === auto.key));
+}
 
 // ---------- tareas entre agentes ----------
 const brief = (await call("get_agent_brief", { agent_code: "I" })).data;
