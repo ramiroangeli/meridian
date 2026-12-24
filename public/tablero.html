@@ -432,7 +432,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 (function(){
 "use strict";
 /* ---------- datos: llegan de /api/state ---------- */
-var FX,ZONES,ACCOUNTS,LIABS,NW_HIST,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},PANEL={},USER={},SPENDING=null,SENT=[],REGISTERS=[],deferred=false;
+var FX,ZONES,ACCOUNTS,LIABS,NW_HIST,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},PANEL={},TAX={},FIXED={},USER={},SPENDING=null,SENT=[],REGISTERS=[],deferred=false;
 var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait:["Esperando datos","warn","◌"],appr:["Pendiente de aprobación","warn","▲"],done:["Completado","good","✓"],err:["Con error","crit","✕"],off:["En pausa","idle","Ⅱ"],idea:["Conceptual","idle","·"]};
 
 /* ---------- estado ---------- */
@@ -440,9 +440,9 @@ var state={base:"AUD",paused:false,agent:"E",entOpen:{}};
 // Menú lateral por secciones: [título, pantallas]. "En desarrollo" va siempre al final; cuando una pantalla queda lista, se pasa a la sección que le toca.
 var MENU=[
   ["",[["inicio","Inicio"],["agentes","Agentes"]]],
-  ["Mi dinero",[["cuentas","Cuentas"],["gastos","Gastos"],["caja","Caja"],["cartera","Cartera"],["plan","Plan"]]],
+  ["Mi dinero",[["cuentas","Cuentas"],["gastos","Gastos"],["caja","Caja"],["fiscal","Impuestos"],["cartera","Cartera"],["plan","Plan"]]],
   ["Registro",[["decisiones","Decisiones"],["conexiones","Conexiones"],["sistema","Sistema"]]],
-  ["En desarrollo",[["fiscal","Fiscal"],["trading","Trading"]]]
+  ["En desarrollo",[["trading","Trading"]]]
 ];
 var VIEWS=MENU.reduce(function(l,g){return l.concat(g[1]);},[]);
 
@@ -638,20 +638,38 @@ function spendPanel(){
   S.rows.map(function(r){return '<tr><td>'+esc(r.c)+'</td><td>'+(r.e?"Esencial":"Discrecional")+'</td><td class="r num">'+money(r.total/S.months)+'</td><td class="r num">'+pct(r.total/tot)+'</td></tr>';}).join("")+
   '<tr><td><b style="font-weight:600">Total</b></td><td></td><td class="r num"><b style="font-weight:600">'+money(tot/S.months)+'</b></td><td></td></tr></table></div></section>';
 }
+/* Gastos fijos: detectados en los movimientos (lib/fixed-calc.ts) o cargados a mano. */
+var EVERY_T={week:"Cada semana",fortnight:"Cada dos semanas",month:"Cada mes",year:"Cada año"};
+function dm(d){return d.split("-").reverse().slice(0,2).map(Number).join("/");}
+function money2(aud){return state.base+" "+new Intl.NumberFormat("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2}).format(conv(aud));}
+function fixedNextPanel(){
+  var fc=freeCash(),N=FIXED.next;
+  return '<section class="panel"><h2>Lo que viene en 30 días</h2><p class="sub">Pagos fijos que ya se saben.</p>'+
+  (N.length?N.slice(0,8).map(function(x){return '<div class="limit"><span>'+dm(x.d)+' · '+esc(x.name)+'</span><span class="num nw">'+money2(x.amount)+'</span></div>';}).join("")+(N.length>8?'<p class="sub" style="margin:8px 0 0">Y '+(N.length-8)+' más.</p>':''):'<p style="margin:0 0 12px">No hay pagos fijos previstos.</p>')+
+  '<h3 style="margin:18px 0 4px;font-size:15px">Efectivo libre después de los fijos</h3><p class="sub">No supone ingresos ni otros gastos.</p><div class="limit"><span>Hoy</span><span class="num">'+money(fc)+'</span></div>'+
+  FIXED.due.map(function(x){return '<div class="limit"><span>En '+x.days+' días</span><span class="num">'+money(fc-x.aud)+'</span></div>';}).join("")+'</section>';
+}
+function fixedPanel(){
+  var F=FIXED,d=state.fdraft||{},ed=!USER.demo;
+  var row=function(f){return '<tr><td><b style="font-weight:600">'+esc(f.name)+'</b>'+'<br><span class="sub">'+EVERY_T[f.every]+(f.left?', '+(f.left===1?'falta 1 cuota':'faltan '+f.left+' cuotas'):'')+(f.manual?', a mano':'')+'</span></td>'+
+    '<td class="r num nw">'+money2(f.amount)+(f.before!==null?'<br>'+pill((f.amount>f.before?"Subió de ":"Bajó de ")+money2(f.before).slice(4),f.amount>f.before?"warn":"good"):'')+'</td><td class="num nw">'+(f.next?dm(f.next):"–")+'</td><td class="r nw">'+(ed?'<button type="button" class="btn small" data-fxhide="'+esc(f.key)+'" aria-label="'+(f.manual?'Borrar ':'No es fijo: ')+esc(f.name)+'">'+(f.manual?'Borrar':'No es fijo')+'</button>':'')+'</td></tr>';};
+  return '<section class="panel" style="margin-top:16px"><h2>Gastos fijos</h2><p class="sub">'+(F.active.length?'Unos '+money(F.monthly)+' por mes. ':'')+'Meridiano los reconoce porque se repiten con fecha y monto parecidos'+(F.dataEnd?', con movimientos hasta el '+dm(F.dataEnd):'')+'.</p>'+
+  (F.active.length?'<div class="scroll"><table><tr><th>Gasto</th><th class="r">Monto</th><th>Próximo</th><th></th></tr>'+F.active.map(row).join("")+'</table></div>':emptyBox('No hay gastos fijos activos.'))+
+  (F.ended.length?'<h3 style="margin:20px 0 4px;font-size:15px">Ya no se pagan</h3>'+F.ended.map(function(f){return '<div class="limit"><span>'+esc(f.name)+'<br><span class="sub">'+(f.status==="done"?'Última cuota el ':'No aparece desde el ')+dm(f.last)+'</span></span><span class="num nw">'+money2(f.amount)+' <span class="sub">'+EVERY_T[f.every].toLowerCase()+'</span></span></div>';}).join(""):'')+
+  (F.hidden.length?'<p class="sub" style="margin:14px 0 0">Descartados: '+F.hidden.map(function(h){return esc(h.name)+' <button type="button" class="btn small" data-fxshow="'+esc(h.key)+'" aria-label="Volver a mostrar '+esc(h.name)+'">Mostrar</button>';}).join(" ")+'</p>':'')+
+  (ed?'<h3 style="margin:20px 0 8px;font-size:15px">Agregar uno</h3><form id="fixForm" class="tform"><label>Gasto<input id="fx-name" maxlength="60" required autocomplete="off" placeholder="Ej.: Alquiler" value="'+esc(d.name||"")+'"></label><label>Monto, AUD<input id="fx-amount" type="number" min="0" step="any" inputmode="decimal" required value="'+esc(d.amount||"")+'"></label><label>Cada cuánto<select id="fx-every">'+optList(Object.keys(EVERY_T),d.every||"month",EVERY_T)+'</select></label><label>Próximo pago<input id="fx-next" type="date" required value="'+esc(d.next||"")+'"></label><div class="wide tform-acts"><button class="btn" type="submit">Agregar</button><span id="fx-msg" role="status"></span></div></form>':'')+'</section>';
+}
 V.caja=function(){
   var lf=lastFlow(),fc=freeCash();
-  if(!lf)return '<section class="panel"><h2>Flujo de caja</h2>'+emptyBox('Todavía no hay movimientos. Cuando importes los extractos de tus bancos o de Money Lover, acá vas a ver ingreso, gasto, reserva fiscal y ahorro de cada mes. Mientras tanto, podés cargar el ahorro del mes en <a href="#plan">Plan</a>.')+'<div class="limit" style="margin-top:12px"><span>Efectivo libre hoy</span><span class="num">'+money(fc)+'</span></div></section>'+mlPanel();
-  var i=lf.i,e=lf.e,d=lf.d,f=lf.f,s=lf.s,k=FLOW.m.length,avg=0;
-  for(var j=0;j<k;j++)avg+=FLOW.ingreso[j]-FLOW.esencial[j]-FLOW.discrecional[j]-FLOW.fiscal[j];avg/=k;
+  if(!lf)return '<section class="panel"><h2>Flujo de caja</h2>'+emptyBox('Todavía no hay movimientos. Cuando importes los extractos de tus bancos o de Money Lover, acá vas a ver ingreso, gasto, reserva fiscal y ahorro de cada mes. Mientras tanto, podés cargar el ahorro del mes en <a href="#plan">Plan</a>.')+'<div class="limit" style="margin-top:12px"><span>Efectivo libre hoy</span><span class="num">'+money(fc)+'</span></div></section>'+(FIXED.active.length?'<div style="margin-top:16px">'+fixedNextPanel()+'</div>':'')+fixedPanel()+mlPanel();
+  var i=lf.i,e=lf.e,d=lf.d,f=lf.f,s=lf.s;
   return '<div class="grid g-4" style="margin-bottom:16px">'+
   '<div class="tile"><div class="k">Ingreso, '+lf.m+'</div><div class="v">'+money(i)+'</div></div>'+
   '<div class="tile"><div class="k">Gasto total</div><div class="v">'+money(e+d)+'</div><div class="d">'+(i?pct((e+d)/i)+' del ingreso':'')+'</div></div>'+
-  '<div class="tile"><div class="k">Reserva fiscal apartada</div><div class="v">'+money(f)+'</div><div class="d">'+(i?pct(f/i)+' de lo cobrado':'')+'</div></div>'+
+  (sum(FLOW.fiscal)?'<div class="tile"><div class="k">Reserva fiscal apartada</div><div class="v">'+money(f)+'</div><div class="d">'+(i?pct(f/i)+' de lo cobrado':'')+'</div></div>':'')+
   '<div class="tile"><div class="k">Ahorro</div><div class="v">'+money(s)+'</div><div class="d">'+(i?pct(s/i)+' del ingreso':'')+'</div></div></div>'+
   sentNote(FLOW.ym)+'<div class="grid g-2"><section class="panel"><h2>Destino del ingreso</h2><p class="sub">Cada barra suma el ingreso del mes, en '+state.base+'.</p><div class="chart" id="c-flow"></div></section>'+
-  '<section class="panel"><h2>Previsión de liquidez a 90 días</h2><p class="sub">Efectivo libre proyectado con el ahorro promedio de '+k+(k===1?' mes':' meses')+'.</p>'+
-   [["Hoy",0],["En 30 días",1],["En 60 días",2],["En 90 días",3]].map(function(x){return '<div class="limit"><span>'+x[0]+'</span><span class="num">'+money(fc+x[1]*avg)+'</span></div>';}).join("")+
-   '</section></div>'+spendPanel()+mlPanel();
+  fixedNextPanel()+'</div>'+fixedPanel()+spendPanel()+mlPanel();
 };
 V.caja.after=function(){var b=document.getElementById("c-flow");if(b)flowChart(b);};
 V.cartera=function(){
@@ -710,7 +728,7 @@ function officeData(){
       dir:{t:"Patrimonio neto",big:money(net()),lines:[(d>=0?"+":"−")+" "+money(Math.abs(d))+" en el mes",PROPS.length+" decisiones esperan"]},
       inv:{t:"Asignación por clase",bars:cls.map(function(p){return [p[0],p[1]/tot];})},
       tes:{t:"Efectivo libre",big:money(cash),lines:[ACCOUNTS.length+" cuentas en "+ZONES.length+" jurisdicciones","Reserva fiscal aparte: "+money(rsv)]},
-      fis:{t:"Calendario fiscal",big:FISCAL[0]?FISCAL[0].d:"Sin fechas",lines:FISCAL[0]?[FISCAL[0].t,"Reserva menos impuesto: "+money(rsv-liabs())]:[]},
+      fis:{t:"Impuestos",big:money(rsv),lines:["Saldo apartado"].concat(FISCAL[0]?[FISCAL[0].d+": "+FISCAL[0].t]:[])},
       per:{t:"Tasa de ahorro",big:i?pct(sav/i):"Sin datos",lines:["Último mes: "+(FLOW.m[n]||""),"Ahorro "+money(sav)]},
       cre:(TRADING&&TRADING.mandate&&(TRADING.mandate.status==="active"||TRADING.mandate.status==="paused"))?TRADING.mandate.mode==="live"?{t:"Mandato real · Kraken",big:"AUD "+nf0.format(TRADING.mandate.equity),lines:["Piso "+nf0.format(TRADING.mandate.floor)+" · objetivo "+nf0.format(TRADING.mandate.target),((TRADING.live&&TRADING.live.positions)||[]).map(function(p){return p.asset;}).join(" · ")||"En AUD"]}:{t:"Mandato de trading · simulado",big:"AUD "+nf0.format(TRADING.mandate.equity),lines:["Piso "+nf0.format(TRADING.mandate.floor)+" · objetivo "+nf0.format(TRADING.mandate.target),TRADING.mandate.units>0?"En BTC, stop "+nf0.format(TRADING.mandate.stop):"En AUD, esperando señal"]}:{t:"Ingreso del mes",big:money(i),lines:prev?[(i>=prev?"+":"−")+" "+pct(Math.abs(i-prev)/prev)+" contra el mes anterior"]:[]},
       dec:{t:"Decisiones pendientes",big:String(PROPS.length),lines:PROPS.slice(0,3).map(function(p){return p.t;})},
@@ -890,13 +908,41 @@ V.decisiones=function(){
   '<div class="grid" style="gap:12px;margin-bottom:18px">'+cards+'</div>'+
   '<section class="panel"><h2>Historial de acciones y autorizaciones</h2><div class="scroll"><table><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Resultado</th></tr>'+hist+'</table></div></section>';
 };
+/* Impuestos: registro de lo facturado y lo separado, con un porcentaje fijo. Sin estimar el impuesto real ni avisar si falta. */
+function fyName(y){return y+"-"+String(y+1).slice(2);}
 V.fiscal=function(){
-  var rsv=sum(ACCOUNTS.filter(function(a){return a.role==="tax";}),function(a){return a.aud;});
-  return '<div class="sim">Fechas de ejemplo para mostrar el formato. El calendario real se arma con tu residencia fiscal y se valida con un profesional.</div>'+
-  '<section class="panel"><h2>Calendario fiscal</h2><p class="sub">Próximos 12 meses, por jurisdicción.</p><div class="scroll"><table><tr><th>Fecha</th><th>Jurisdicción</th><th>Obligación</th><th>Estado</th></tr>'+
-  FISCAL.map(function(f){return '<tr><td class="num" style="white-space:nowrap">'+f.d+'</td><td>'+zoneName(f.j)+'</td><td>'+esc(f.t)+'</td><td>'+(f.s==="appr"?pill("Requiere confirmación","warn","▲"):pill("Programado","idle","◷"))+'</td></tr>';}).join("")+'</table></div></section>'+
-  '<section class="panel" style="margin-top:16px"><h2>Reserva fiscal</h2><div class="limit"><span>Apartado en la cuenta de reserva</span><span class="num">'+money(rsv)+'</span></div><div class="limit"><span>Impuesto estimado a la fecha</span><span class="num">'+money(liabs())+'</span></div><div class="limit"><span>Diferencia</span><span class="num '+(rsv-liabs()<0?'down':'up')+'">'+money(rsv-liabs())+'</span></div></section>';
+  var tax=ACCOUNTS.filter(function(a){return a.role==="tax"&&a.age<NO_DATA;}),rsv=sum(tax,function(a){return a.aud;}),y=TAX.years[0],p=nf0.format(TAX.rate*100)+"%",d=state.tdx||{},E=TAX.entries;
+  var tile=function(k,v,n){return '<div class="tile"><div class="k">'+k+'</div><div class="v">'+money(v)+'</div><div class="d">'+n+'</div></div>';};
+  return '<div class="grid g-4" style="margin-bottom:16px">'+tile("Facturado",y.billed,"Año fiscal "+fyName(y.year)+", desde julio")+tile("El "+p,y.due,"De lo facturado")+tile("Separado",y.set,"Lo que anotaste en el año")+
+   tile("Saldo apartado",rsv,tax.length?esc(tax.map(function(a){return a.n;}).join(", "))+", "+ageText(tax.reduce(function(m,a){return Math.max(m,a.age);},0)):'Marcá una cuenta como Impuestos en <a href="#plan">Plan</a>')+'</div>'+
+  '<div class="grid g-2"><section class="panel"><h2>Anotar</h2><p class="sub">Es un registro: no mueve dinero ni cambia el saldo de tus cuentas.</p>'+
+   (USER.demo?emptyBox("Se activa al empezar con tus datos."):'<form id="taxForm" class="tform"><label>Qué hiciste<select id="tx-kind">'+optList(["billed","set_aside"],d.kind||"billed",{billed:"Facturé",set_aside:"Separé para impuestos"})+'</select></label><label>Monto, AUD<input id="tx-amount" type="number" min="0" step="any" inputmode="decimal" required value="'+esc(d.amount||"")+'"></label><label>Fecha<input id="tx-day" type="date" max="'+today()+'" required value="'+esc(d.day||today())+'"></label><label>Nota, opcional<input id="tx-note" maxlength="80" autocomplete="off" value="'+esc(d.note||"")+'"></label><div class="wide tform-acts"><button class="btn primary" type="submit">Anotar</button><span id="tx-msg" role="status"></span></div></form>')+
+   (TAX.years.length>1?'<h3 style="margin:20px 0 4px;font-size:15px">Años anteriores</h3><div class="scroll"><table><tr><th>Año fiscal</th><th class="r">Facturado</th><th class="r">El '+p+'</th><th class="r">Separado</th></tr>'+TAX.years.slice(1).map(function(x){return '<tr><td>'+fyName(x.year)+'</td><td class="r num nw">'+money(x.billed)+'</td><td class="r num nw">'+money(x.due)+'</td><td class="r num nw">'+money(x.set)+'</td></tr>';}).join("")+'</table></div>':'')+'</section>'+
+  '<section class="panel"><h2>Registro</h2>'+(E.length?'<div class="scroll"><table><tr><th>Fecha</th><th>Qué</th><th class="r">Monto</th><th></th></tr>'+E.slice(0,state.taxAll?E.length:12).map(function(e){return '<tr><td class="num nw">'+e.day.split("-").reverse().map(Number).join("/")+'</td><td>'+(e.kind==="billed"?"Facturado":"Separado")+(e.note?'<br><span class="sub">'+esc(e.note)+'</span>':'')+'</td><td class="r num nw">'+money2(e.amount)+'</td><td class="r"><button type="button" class="btn small" data-txdel="'+e.id+'" aria-label="Borrar '+(e.kind==="billed"?"facturado":"separado")+' del '+dm(e.day)+'">Borrar</button></td></tr>';}).join("")+'</table></div>'+(E.length>12&&!state.taxAll?'<p style="margin:12px 0 0"><button type="button" class="btn small" data-txall>Ver los '+E.length+'</button></p>':''):emptyBox("Todavía no anotaste nada."))+'<p class="sub" id="tx-dmsg" role="status" style="margin:8px 0 0"></p></section></div>'+
+  (FISCAL.length?(USER.demo?'<div class="sim" style="margin-top:16px">Fechas de ejemplo para mostrar el formato.</div>':'')+'<section class="panel" style="margin-top:16px"><h2>Calendario fiscal</h2><p class="sub">Próximos 12 meses, por jurisdicción.</p><div class="scroll"><table><tr><th>Fecha</th><th>Jurisdicción</th><th>Obligación</th><th>Estado</th></tr>'+
+   FISCAL.map(function(f){return '<tr><td class="num" style="white-space:nowrap">'+f.d+'</td><td>'+zoneName(f.j)+'</td><td>'+esc(f.t)+'</td><td>'+(f.s==="appr"?pill("Requiere confirmación","warn","▲"):pill("Programado","idle","◷"))+'</td></tr>';}).join("")+'</table></div></section>':'');
 };
+// Clics, cambios y envíos de Impuestos y Gastos fijos. Devuelven true si el evento era suyo.
+function logClick(t){
+  var b=t.closest("[data-txdel],[data-txall],[data-fxhide],[data-fxshow]");if(!b)return false;
+  var d=b.dataset,again=function(){b.disabled=false;},none=function(){};
+  if("txall" in d){state.taxAll=true;render();return true;}
+  b.disabled=true;
+  if("txdel" in d){send("/api/tax","POST",{action:"delete",id:d.txdel},document.getElementById("tx-dmsg"),none,again);return true;}
+  send("/api/fixed","POST","fxhide" in d?{action:"hide",key:d.fxhide}:{action:"show",key:d.fxshow},document.getElementById("fx-msg"),none,again);return true;
+}
+function logInput(t){
+  if(t.closest("#taxForm")){state.tdx={kind:val("tx-kind"),amount:val("tx-amount"),day:val("tx-day"),note:val("tx-note")};return true;}
+  if(t.closest("#fixForm")){state.fdraft={name:val("fx-name"),amount:val("fx-amount"),every:val("fx-every"),next:val("fx-next")};return true;}
+  return false;
+}
+function logSubmit(f){
+  var tax=f.id==="taxForm";if(!tax&&f.id!=="fixForm")return false;
+  var btn=f.querySelector("button[type=submit]");btn.disabled=true;
+  send(tax?"/api/tax":"/api/fixed","POST",tax?{action:"add",entry:{kind:val("tx-kind"),amount:numOr(val("tx-amount")),day:val("tx-day"),note:val("tx-note")}}:{action:"add",item:{name:val("fx-name"),amount:numOr(val("fx-amount")),every:val("fx-every"),next:val("fx-next")}},
+    document.getElementById(tax?"tx-msg":"fx-msg"),function(){if(tax)state.tdx=null;else state.fdraft=null;},function(){btn.disabled=false;});
+  return true;
+}
 V.conexiones=function(){
   var m={};ACCOUNTS.filter(function(a){return !isGoods(a);}).forEach(function(a){var k=a.n.split(":")[0];if(!m[k])m[k]={n:k,conn:a.conn,age:a.age};});
   var rows=Object.keys(m).map(function(k){var c=m[k],q=quality(c.age),auto=c.conn.indexOf("API")>=0;
@@ -1048,7 +1094,7 @@ document.addEventListener("click",function(e){
 document.getElementById("pause").addEventListener("click",function(){post("/api/pause",{paused:!state.paused});});
 document.getElementById("view").addEventListener("click",function(e){
   var wb=e.target.closest("[data-win]");if(wb){Inicio.setWindow(+wb.dataset.win);render();return;}
-  if(planClick(e.target))return;
+  if(planClick(e.target)||logClick(e.target))return;
   var cb=e.target.closest("[data-chat]");
   if(cb){Chat.open(cb.dataset.chat);location.hash="#chat";return;}
   var ob=e.target.closest("[data-of]");
@@ -1084,7 +1130,7 @@ document.getElementById("view").addEventListener("click",function(e){
   if(cx){cx.disabled=true;post("/api/tasks/"+cx.dataset.cancel,{});}
 });
 document.getElementById("view").addEventListener("input",function(e){
-  if(planInput(e.target))return;
+  if(planInput(e.target)||logInput(e.target))return;
   if(e.target.closest("#balForm")){state.bdraft={nat:val("bf-nat"),date:val("bf-date"),aud:val("bf-aud")};return;}
   if(e.target.closest("#accForm")){
     if(e.target.id==="af-name"){var bk=BANKS.filter(function(b){return b.n===val("af-name");})[0];if(bk){setVal("af-kind",bk.k);setVal("af-zone",bk.z);setVal("af-cur",bk.c);setVal("af-cls",bk.cl||"Efectivo");}}
@@ -1112,7 +1158,7 @@ function send(url,method,body,msg,done,fail){
 }
 function inForm(){var a=document.activeElement;return !!(a&&a.closest&&a.closest("form"));}
 document.getElementById("view").addEventListener("submit",function(e){
-  if(planSubmit(e.target)){e.preventDefault();return;}
+  if(planSubmit(e.target)||logSubmit(e.target)){e.preventDefault();return;}
   if(e.target.id==="resetForm"){e.preventDefault();
     var rm=document.getElementById("resetMsg");if(val("resetConfirm").trim()!=="BORRAR"){rm.textContent="Escribí BORRAR, en mayúsculas, para confirmar.";return;}
     rm.textContent="Borrando…";
@@ -1139,7 +1185,7 @@ setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(e
 var lastJson="";
 function apply(d,json){
   var first=!lastJson;lastJson=json;
-  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;NW_HIST=d.nwHist;FLOW=d.flow;SPENDING=d.spending;SENT=d.sent||[];REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;PANEL=d.panel;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
+  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;NW_HIST=d.nwHist;FLOW=d.flow;SPENDING=d.spending;SENT=d.sent||[];REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;PANEL=d.panel;TAX=d.tax;FIXED=d.fixed;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
   if(AGENTS&&AGENTS.length===d.agents.length){d.agents.forEach(function(a,i){Object.assign(AGENTS[i],a);});}else{AGENTS=d.agents;}
   state.paused=d.paused;if(first){var sb=null;try{sb=localStorage.getItem("mer_base");}catch(e){}state.base=FX[sb]?sb:FX[d.base]?d.base:"AUD";}
   document.getElementById("demoBadge").hidden=!USER.demo;

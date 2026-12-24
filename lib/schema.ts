@@ -215,6 +215,20 @@ export const SCHEMA: string[] = [
      key text not null, agent_code text not null,
      created_at timestamptz not null default now(),
      primary key (user_id, key))`,
+  // Registro de impuestos: lo facturado y lo separado, como lo cuenta la persona. No mueve saldos ni cuenta como gasto.
+  `create table if not exists tax_log (
+     id uuid primary key default gen_random_uuid(),
+     user_id uuid not null references users(id) on delete cascade,
+     day text not null, kind text not null check (kind in ('billed','set_aside')),
+     amount numeric not null, note text not null default '',
+     created_at timestamptz not null default now())`,
+  // Gastos fijos cargados a mano, y detectados que la persona descartó (hidden). Los detectados no se guardan: salen de los movimientos.
+  `create table if not exists fixed_expenses (
+     user_id uuid not null references users(id) on delete cascade,
+     key text not null, name text not null default '', amount numeric not null default 0,
+     every text not null default 'month', next_on text, hidden boolean not null default false,
+     created_at timestamptz not null default now(),
+     primary key (user_id, key))`,
 ];
 
-export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes"];
+export const TABLES = ["users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "fixed_expenses"];

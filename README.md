@@ -137,6 +137,13 @@ Pruebas: `npm run test:unit` (firma de Kraken contra el ejemplo oficial y reglas
 - Un auto u otro bien se carga con la clase "Otros bienes" y su valor estimado: suma al patrimonio y no genera avisos por antigüedad.
 - Conexiones muestra qué opción de lectura ofrece cada entidad, con su fuente.
 
+## Impuestos y gastos fijos
+
+- **Impuestos** es un registro: lo que el usuario facturó y lo que separó, por año fiscal australiano, con un 15% fijo (`TAX_RATE`, en `lib/tax-calc.ts`). No estima el impuesto real, no avisa si falta y no cambia saldos ni la caja. Se anota en la pantalla o con `record_tax_entry`; `get_tax_log` lo lee.
+- **Gastos fijos**, en Caja, salen solos de los movimientos: misma nota (o misma categoría y monto), frecuencia semanal, quincenal o mensual y monto parecido. Reconoce "cuota 3/12" y deja de esperarla al terminar. Si uno deja de aparecer en lo cargado, pasa a "Ya no se pagan". Se puede descartar uno detectado o agregar otro a mano.
+- La previsión de Caja resta solo los fijos que se conocen: no supone ingresos ni otros gastos.
+- Reglas en `lib/fixed-calc.ts`; pruebas en `scripts/fijos-test.mjs`.
+
 ## Gastos de Money Lover
 
 - En Caja se sube la exportación CSV de Money Lover. Se importa al elegir el archivo. Solo pide confirmar si va a quitar movimientos ya importados.
