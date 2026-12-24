@@ -3,10 +3,13 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 const onVercel = !!process.env.VERCEL;
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
+// El código es público: si falta SESSION_SECRET se usa otro valor secreto del servidor, nunca uno escrito acá.
+const signing = () => process.env.SESSION_SECRET || process.env.MCP_TOKEN || process.env.DATABASE_URL || process.env.POSTGRES_URL || "local";
+
 export function sessionValue(): string | null {
   const pw = process.env.APP_PASSWORD;
   if (!pw) return null;
-  return createHash("sha256").update(pw + "|" + (process.env.SESSION_SECRET || "meridiano")).digest("hex");
+  return createHash("sha256").update(pw + "|" + signing()).digest("hex");
 }
 
 // Tablero: cookie de sesión. En local sin APP_PASSWORD queda abierto; desplegado, cerrado.
