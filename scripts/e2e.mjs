@@ -17,7 +17,7 @@ await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/api/k/${
 const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; return { err: !!r.isError, text: t, data: r.isError ? null : JSON.parse(t) }; };
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("lista de herramientas", tools.length === 39 && !tools.includes("get_chat_inbox"), tools.join(", "));
+check("lista de herramientas", tools.length === 40 && !tools.includes("get_chat_inbox"), tools.join(", "));
 check("no expone aprobar ni pausar", !tools.some((t) => /approve|resolve|pause/.test(t)));
 
 let s0 = await state();
@@ -49,9 +49,9 @@ check("no se resuelve dos veces", (await post("/api/proposals/" + prop.data.prop
 check("queda en el historial", (await state()).history.some((h) => h.what.includes(title)));
 
 // ---------- impuestos y gastos fijos ----------
-const taxNote = "Prueba " + String(Date.now()).slice(-5), before = await state(), entry = { kind: "billed", amount: 1000, day: "2026-11-05", note: taxNote };
+const taxNote = "Prueba " + String(Date.now()).slice(-5), before = await state(), entry = { amount: 1000, day: "2026-11-05", note: taxNote };
 const tx1 = await call("record_tax_entry", entry), after = await state(), ty = (s) => s.tax.years.find((y) => y.year === 2026) ?? { billed: 0, due: 0, set: 0 };
-check("anota lo facturado y calcula el 15%", !tx1.err && Math.abs(ty(after).billed - ty(before).billed - 1000) < 1e-6 && Math.abs(ty(after).due - ty(before).due - 150) < 1e-6, tx1.text.slice(0, 80));
+check("anota lo separado", !tx1.err && Math.abs(ty(after).set - ty(before).set - 1000) < 1e-6 && ty(after).billed === ty(before).billed, tx1.text.slice(0, 80));
 check("el registro no cambia saldos ni ingresos", JSON.stringify(after.flow) === JSON.stringify(before.flow) && after.accounts.reduce((t, a) => t + a.aud, 0) === before.accounts.reduce((t, a) => t + a.aud, 0));
 check("no anota dos veces lo mismo", (await call("record_tax_entry", entry)).err && (await post("/api/tax", { action: "add", entry })).status === 409);
 check("rechaza fecha futura, monto cero y números de cuenta", (await post("/api/tax", { action: "add", entry: { ...entry, day: "2099-01-01" } })).status === 400 && (await post("/api/tax", { action: "add", entry: { ...entry, amount: 0 } })).status === 400 && (await post("/api/tax", { action: "add", entry: { ...entry, note: "cuenta 1234 5678 9012" } })).status === 400);
@@ -405,6 +405,18 @@ if (process.env.E2E_RESET === "1") {
   check("una segunda cartera en pesos convive con la primera", ars.wallets[0].income === 0 && af.registers.length === 2 && af.registers.some((r) => r.count === 3) && near(af.spending.rows.find((x) => x.c === "Transporte").total, 20) && (await call("get_overview")).data.patrimonio_neto === net1, JSON.stringify(ars).slice(0, 200));
   check("el registro no acepta saldo", (await call("record_balance", { account: "Money Lover: Prueba", native_amount: 1, source: src })).err);
   check("rechaza un archivo ajeno", (await fetch(BASE + "/api/import/moneylover", { method: "POST", body: "a,b\n1,2" })).status === 400);
+  // Lo facturado sale de Money Lover y se puede corregir.
+  const cons = [`1\t08/${prev}\tConsultoría Ejemplo\t1,000\tAUD\tF-1\tConsultas`, `2\t09/${prev}\tConsultoría Ejemplo\t500\tAUD\tF-2\tConsultas`, `3\t09/${prev}\tOtros ingresos\t70\tAUD\tVarios\tConsultas`];
+  const tax = async () => { const t = (await state()).tax, e = t.entries.filter((x) => x.source === "import"); return { e, t, sum: e.reduce((n, x) => n + x.amount, 0), f1: e.find((x) => x.note === "F-1") }; };
+  await ml(cons, true); const c1 = await tax();
+  check("lo facturado sale solo de la consultoría importada", c1.e.length === 2 && near(c1.sum, 1500) && near(c1.t.years.reduce((n, y) => n + y.due, 0), 225));
+  const flow1 = JSON.stringify((await state()).flow);
+  check("se corrige un importe", (await post("/api/tax", { action: "correct", id: c1.f1.id, amount: 800 })).ok && near((await tax()).f1.amount, 800) && near((await tax()).f1.original, 1000) && JSON.stringify((await state()).flow) === flow1);
+  await ml([...cons, `4\t10/${prev}\tConsultoría Ejemplo\t200\tAUD\tF-3\tConsultas`], true); const c2 = await tax();
+  check("reimportar suma lo nuevo y conserva la corrección", c2.e.length === 3 && near(c2.sum, 1500) && near(c2.f1.amount, 800));
+  check("vuelve al importe de Money Lover", !(await call("correct_billed", { id: c1.f1.id, amount: null })).err && near((await tax()).f1.amount, 1000) && (await tax()).f1.original === null);
+  const other = (await call("get_tax_log")).data.registros.length;
+  check("no corrige lo que no es facturación", other === c2.t.entries.length && (await post("/api/tax", { action: "correct", id: "11111111-1111-4111-8111-111111111111", amount: 1 })).status === 404 && (await post("/api/tax", { action: "correct", id: c1.f1.id, amount: -1 })).status === 400);
   check("borra el ahorro cargado", (await pl({ action: "saving", month: ym, amount: null })).ok && !(await P()).saving.some((x) => x.month === ym));
 
   // ---------- precios nuevos sobre cantidades cargadas a mano (datos inventados) ----------
