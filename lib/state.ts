@@ -9,6 +9,7 @@ import { refDay, revalue, type Close } from "./value";
 import { panelView } from "./panel";
 import { taxView } from "./tax";
 import { fixedView } from "./fixed";
+import { spotView } from "./spot";
 
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const mes = (ym: string) => MES[Number(ym.slice(5, 7)) - 1];
@@ -125,6 +126,7 @@ export async function buildState() {
     tax: await taxView(uid),
     fixed: await fixedView(uid),
     trading: await tradingState(uid),
+    spot: await spotView(uid),
     sources: { kraken: src("kraken"), watch: src("watch"), krakenConfigured: !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET), cron: !!process.env.CRON_SECRET },
     registers: (await registers(uid)).map((r) => ({ n: r.name, count: r.n, from: r.desde, to: r.hasta, ago: rel(r.at, "") })),
     spending: await spendingByCategory(uid, TX_AUD),

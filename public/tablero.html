@@ -432,7 +432,7 @@ ul.plain{margin:0;padding-left:18px} ul.plain li{margin:3px 0}
 (function(){
 "use strict";
 /* ---------- datos: llegan de /api/state ---------- */
-var FX,ZONES,ACCOUNTS,LIABS,NW_HIST,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},PLAN={},PANEL={},TAX={},FIXED={},USER={},SPENDING=null,SENT=[],REGISTERS=[],deferred=false;
+var FX,ZONES,ACCOUNTS,LIABS,NW_HIST,FLOW,AGENTS,PROPS,HISTORY,FISCAL,COSTS,TASKS=[],SOURCES={},TRADING={},SPOT=null,PLAN={},PANEL={},TAX={},FIXED={},USER={},SPENDING=null,SENT=[],REGISTERS=[],deferred=false;
 var ST={prog:["Programado","idle","◷"],run:["Ejecutándose","info","▶"],wait:["Esperando datos","warn","◌"],appr:["Pendiente de aprobación","warn","▲"],done:["Completado","good","✓"],err:["Con error","crit","✕"],off:["En pausa","idle","Ⅱ"],idea:["Conceptual","idle","·"]};
 
 /* ---------- estado ---------- */
@@ -897,6 +897,15 @@ V.trading=function(){
    '<section class="panel" style="margin-bottom:16px"><h2>Operaciones</h2>'+fills+'</section>'+
    oddsPanel(T.odds)+'<div style="margin-top:16px">'+strat+'</div>';
 };
+var SPST={done:["Comprada","good","✓"],open:["Orden en el libro","info","▶"],sending:["Esperando a Kraken","warn","◌"],scheduled:["Con fecha","idle","◷"],waiting:["Por enviar","idle","◌"]},SPTOT={active:"En curso",done:"Completa",cancelled:"Cancelada",failed:"No empezó"};
+function spotPanel(){
+  var S=SPOT;if(!S)return "";
+  var n=function(x,d){return new Intl.NumberFormat("es-AR",{maximumFractionDigits:d}).format(x);};
+  var rows=S.legs.map(function(l){var s=SPST[l.state],fx=l.kind==="fx";
+    return '<tr><td>'+(fx?"AUD a USD":esc(l.asset))+(l.note&&S.status==="active"?'<br><span class="sub">'+esc(l.note)+'</span>':'')+'</td><td class="r num nw">AUD '+n(l.aud,2)+'</td><td class="nw">'+(l.state==="done"&&fx?"✓ Cambiado":s[2]+" "+s[0])+(l.state==="scheduled"?" "+new Date(l.from).toLocaleDateString("es-AR"):"")+'</td><td class="r num nw">'+(l.price?n(l.price,5)+" "+l.quote:"")+'</td><td class="r num nw">'+(l.units?n(l.units,8)+" "+(fx?"AUD":esc(l.asset))+'<br><span class="sub">a '+n(l.avg,5)+" "+l.quote+", comisión "+n(l.fee,2)+'</span>':"")+'</td></tr>';}).join("");
+  return '<section class="panel" style="margin-bottom:18px"><h2>Compra en Kraken: '+(S.stopping?"Cancelando":SPTOT[S.status])+'</h2>'+(S.note?'<p class="sub">'+esc(S.note)+'</p>':'')+'<div class="scroll"><table><tr><th>Compra</th><th class="r">Monto</th><th>Estado</th><th class="r">Precio límite</th><th class="r">Ejecutado</th></tr>'+rows+'</table></div>'+
+    (S.status==="active"?'<div class="tform-acts" style="margin-top:12px"><button type="button" class="btn" data-spot="step">Actualizar</button><button type="button" class="btn danger" data-spot="cancel">Cancelar lo que falta</button></div><p class="sub">"Pausar agentes" no la frena: para eso está cancelar.</p>':'')+'</section>';
+}
 V.decisiones=function(){
   var p=pending();
   var cards=p.length?p.map(function(x){return '<article class="prop '+x.lvl+'"><div class="meta"><span>'+x.lbl+'</span><span>Agente '+x.ag+'</span></div><h3>'+esc(x.t)+'</h3><div>'+esc(x.ev)+'</div>'+
@@ -904,8 +913,8 @@ V.decisiones=function(){
     '<div class="acts"><button type="button" class="btn primary small" data-act="approve" data-id="'+x.id+'">Aprobar</button><button type="button" class="btn small" data-act="reject" data-id="'+x.id+'">Rechazar</button><button type="button" class="btn small" data-act="postpone" data-id="'+x.id+'">Posponer</button></div></article>';}).join(""):'<div class="empty">No hay propuestas pendientes.</div>';
   var extra=[];
   var hist=extra.concat(HISTORY).map(function(h){return '<tr><td class="num" style="white-space:nowrap">'+esc(h.when)+'</td><td>'+esc(h.who)+'</td><td>'+esc(h.what)+'</td><td>'+esc(h.res)+'</td></tr>';}).join("");
-  return '<div class="sim">Aprobar registra tu autorización. Las órdenes de Teo se envían a Kraken al aprobarlas, con los límites controlados de nuevo al precio de ese momento; el resto de las operaciones las ejecutás vos.</div>'+
-  '<div class="grid" style="gap:12px;margin-bottom:18px">'+cards+'</div>'+
+  return '<div class="sim">Aprobar registra tu autorización. Las compras en Kraken y las órdenes de Teo se envían al aprobarlas; el resto de las operaciones las ejecutás vos.</div>'+
+  '<div class="grid" style="gap:12px;margin-bottom:18px">'+cards+'</div>'+spotPanel()+
   '<section class="panel"><h2>Historial de acciones y autorizaciones</h2><div class="scroll"><table><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Resultado</th></tr>'+hist+'</table></div></section>';
 };
 /* Impuestos: lo facturado, que sale de Money Lover y se puede corregir, y lo separado, que se anota. Con un porcentaje fijo. Sin estimar el impuesto real ni avisar si falta. */
@@ -1115,6 +1124,8 @@ document.getElementById("view").addEventListener("click",function(e){
   if(st){pickAgent(st.dataset.agent);return;}
   var b=e.target.closest("[data-act]");
   if(b){b.disabled=true;post("/api/proposals/"+b.dataset.id,{action:b.dataset.act});return;}
+  var sp=e.target.closest("[data-spot]");
+  if(sp){sp.disabled=true;post("/api/spot",{action:sp.dataset.spot});return;}
   var tb=e.target.closest("[data-trade]");
   if(tb){var act=tb.dataset.trade,msg=tb.parentNode.querySelector(".tmsg");
     if(act==="end"&&tb.dataset.confirm==="0"){tb.dataset.confirm="1";tb.textContent="Confirmar: "+(tb.dataset.live?"vender todo":"terminar");if(msg)msg.textContent=tb.dataset.live?"Vende a mercado todas las posiciones del mandato y lo cierra. No toca tus otras monedas.":"La posición simulada queda congelada y no se puede reanudar.";return;}
@@ -1197,7 +1208,7 @@ setInterval(function(){document.querySelectorAll("[data-tz]").forEach(function(e
 var lastJson="";
 function apply(d,json){
   var first=!lastJson;lastJson=json;
-  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;NW_HIST=d.nwHist;FLOW=d.flow;SPENDING=d.spending;SENT=d.sent||[];REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};PLAN=d.plan;PANEL=d.panel;TAX=d.tax;FIXED=d.fixed;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
+  FX=d.fx;ZONES=d.zones;ACCOUNTS=d.accounts;LIABS=d.liabs;NW_HIST=d.nwHist;FLOW=d.flow;SPENDING=d.spending;SENT=d.sent||[];REGISTERS=d.registers||[];PROPS=d.props;TASKS=d.tasks||[];SOURCES=d.sources||{};TRADING=d.trading||{};SPOT=d.spot||null;PLAN=d.plan;PANEL=d.panel;TAX=d.tax;FIXED=d.fixed;HISTORY=d.history;FISCAL=d.fiscal;COSTS=d.costs;USER=d.user;
   if(AGENTS&&AGENTS.length===d.agents.length){d.agents.forEach(function(a,i){Object.assign(AGENTS[i],a);});}else{AGENTS=d.agents;}
   state.paused=d.paused;if(first){var sb=null;try{sb=localStorage.getItem("mer_base");}catch(e){}state.base=FX[sb]?sb:FX[d.base]?d.base:"AUD";}
   document.getElementById("demoBadge").hidden=!USER.demo;

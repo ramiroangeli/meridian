@@ -7,6 +7,7 @@ import { latestBalances, agentRows, rel } from "./state";
 import { runWatch } from "./watch";
 import { tradingState, computeOdds } from "./trading";
 import { goalInput, positionsInput, roleInput, planView, setGoal, setRole, setPositions } from "./plan";
+import { proposeSpot, stepSpot, cancelSpot } from "./spot";
 import { panelView } from "./panel";
 import { closeView, pendingNotices, markNotified } from "./review";
 import { addMessage, markAnswered, inboxMessages, unanswered, hasSecret, NO_SECRETS, MAX_BODY, MSG_LIMIT_DAY } from "./chat";
@@ -25,6 +26,7 @@ const PAUSED = "El sistema está en pausa. No se registran ejecuciones ni propue
 const RULES = [
   "Solo lectura sobre cuentas reales: no ejecutes compras, ventas, transferencias ni retiros.",
   "Única excepción: Teo (agente M) opera el mandato de trading real con place_trade, close_position y update_stop, dentro de los límites que el código controla, y solo mientras haya un mandato real activo. Lo inicia el usuario desde el tablero; sin mandato, el servidor rechaza toda orden. Ningún otro agente usa esas herramientas.",
+  "Compras puntuales para mantener: solo cuando el usuario las pide. Se arman con propose_purchase y no sale ninguna orden hasta que las aprueba en Decisiones; después, advance_purchase las sigue. Solo compran, y valen aunque los agentes estén en pausa.",
   "Nora (agente N) investiga el mercado y es la única que arma la lista de monedas operables con set_watchlist. No opera.",
   "Toda acción con dinero se presenta como propuesta con create_proposal y espera la decisión del usuario en el tablero.",
   "Para trabajar como un agente, empezá con get_agent_brief: trae sus instrucciones, el protocolo y su bandeja de tareas.",
@@ -588,6 +590,20 @@ export function registerTradingTools(server: any) {
     const u = await currentUser();
     try { await assertNoChat(u.id); return ok(await placeTrade(u.id, a)); } catch (e: any) { return fail(e?.message || "No se pudo abrir la operación."); }
   });
+
+  const spotTool = (name: string, title: string, description: string, inputSchema: any, run: (uid: string, a: any) => Promise<unknown>) =>
+    server.registerTool(name, { title, description, inputSchema }, async (a: any) => {
+      const u = await currentUser();
+      try { await assertNoChat(u.id); return ok((await run(u.id, a)) ?? { estado: "No hay ninguna compra aprobada." }); } catch (e: any) { return fail(e?.message || "No se pudo completar."); }
+    });
+  spotTool("propose_purchase", "Proponer una compra puntual (dinero real)",
+    "Solo si el usuario pidió comprar para mantener. Deja la compra esperando su aprobación en Decisiones; no manda órdenes. Al contado, BTC, ETH, XRP o HYPE, hasta AUD 5.000 en total. Cada monto incluye la comisión.",
+    z.object({ orders: z.array(z.object({ asset: z.string().regex(/^[A-Za-z]{2,6}$/), amount_aud: z.number().positive(), not_before: z.string().datetime({ offset: true }).optional().describe("No comprar antes de este momento") })).min(1).max(8) }),
+    (uid, a) => proposeSpot(uid, a.orders));
+  spotTool("advance_purchase", "Seguir la compra aprobada (dinero real)",
+    "Consulta en Kraken la compra que el usuario ya aprobó, mueve las órdenes que quedaron atrás (hasta 1% del primer precio) y manda las que correspondan por fecha. Llamala cada uno o dos minutos hasta que todo figure 'done'. Informá solo lo que devuelve.",
+    z.object({}), (uid) => stepSpot(uid));
+  spotTool("cancel_purchase", "Cancelar lo que falta comprar", "Cancela en Kraken las órdenes abiertas de la compra aprobada. Lo ya comprado no se toca.", z.object({}), (uid) => cancelSpot(uid));
 
   server.registerTool("close_position", {
     title: "Cerrar una posición (dinero real)",
