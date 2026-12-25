@@ -107,6 +107,14 @@ Los chats de Claude no se hablan entre sí. Se coordinan a través de Meridiano,
 
 Límites contra bucles: 40 tareas entre agentes por día, 12 abiertas por agente, sin duplicados ni autoasignación, y nada se mueve con el sistema en pausa.
 
+### Compras puntuales en Kraken
+
+- Para comprar y mantener, aparte del trading de Teo. Un agente la arma con `propose_purchase` y no sale ninguna orden hasta que el usuario la aprueba en Decisiones.
+- Solo compra al contado BTC, ETH, XRP o HYPE, con un máximo por aprobación (`SPOT`, en `lib/spot-calc.ts`). Usa órdenes límite que esperan en el libro. Si la moneda cotiza en USD, antes cambia los AUD de esa compra.
+- `advance_purchase` consulta Kraken y mueve lo que quedó atrás, hasta 1% del primer precio. La vigilancia diaria hace lo mismo como respaldo.
+- Una orden sin respuesta se busca en Kraken por su identificador antes de mandar otra, para no comprar dos veces.
+- "Pausar agentes" no la frena, porque la aprobó el usuario. Se corta con "Cancelar lo que falta".
+
 ### Chat de Agentes
 
 - Agentes → Chat muestra lo que el usuario habla con cada agente, lo que los agentes se dicen entre sí y lo que le reportan a Alma. `lib/chat.ts` lo arma con filas que ya existen (tareas, cierres de turno, propuestas) y con `agent_messages`.

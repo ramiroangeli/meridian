@@ -235,10 +235,28 @@ export const SCHEMA: string[] = [
      every text not null default 'month', next_on text, hidden boolean not null default false,
      created_at timestamptz not null default now(),
      primary key (user_id, key))`,
+  // Compras puntuales aprobadas por la persona, y cada orden que se mandó. El id de la orden viaja a Kraken como cl_ord_id.
+  `create table if not exists spot_buys (
+     id uuid primary key default gen_random_uuid(),
+     user_id uuid not null references users(id) on delete cascade,
+     proposal_id uuid references proposals(id) on delete set null,
+     status text not null default 'pending' check (status in ('pending','active','done','cancelled','rejected','failed')),
+     legs jsonb not null, stop boolean not null default false, note text not null default '',
+     locked_until timestamptz, approved_at timestamptz,
+     created_at timestamptz not null default now())`,
+  `create unique index if not exists spot_buys_one on spot_buys (user_id) where status in ('pending','active')`,
+  `create table if not exists spot_orders (
+     id uuid primary key,
+     user_id uuid not null references users(id) on delete cascade,
+     buy_id uuid not null references spot_buys(id) on delete cascade,
+     leg int not null, txid text, price numeric not null, volume numeric not null,
+     vol_exec numeric not null default 0, cost numeric not null default 0, fee numeric not null default 0,
+     status text not null check (status in ('sending','open','closed','canceled','expired','void','failed')),
+     created_at timestamptz not null default now())`,
   // Intentos fallidos de ingreso, para frenar a quien prueba contraseñas. La dirección se guarda resumida.
   `create table if not exists login_fails (
      id uuid primary key default gen_random_uuid(),
      source text not null, created_at timestamptz not null default now())`,
 ];
 
-export const TABLES = ["login_fails", "users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "tax_edits", "fixed_expenses"];
+export const TABLES = ["login_fails", "users", "accounts", "balances", "liabilities", "transactions", "net_worth_history", "agents", "agent_runs", "proposals", "events", "fiscal_items", "fx_rates", "agent_tasks", "source_status", "price_history", "trading_mandates", "trading_fills", "trading_equity", "trading_positions", "trading_intents", "trading_watchlist", "plans", "monthly_savings", "security_closes", "agent_messages", "agent_notices", "chat_wakes", "tax_log", "tax_edits", "fixed_expenses", "spot_buys", "spot_orders"];

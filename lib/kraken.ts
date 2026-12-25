@@ -5,7 +5,8 @@ export const base = () => process.env.KRAKEN_API_BASE || "https://api.kraken.com
 export const krakenConfigured = () => !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET);
 export const tradeConfigured = () => !!(process.env.KRAKEN_TRADE_KEY && process.env.KRAKEN_TRADE_SECRET);
 
-export class KrakenError extends Error {}
+// definite: Kraken contestó que no. Sin eso (corte, espera agotada), una orden pudo haber entrado igual.
+export class KrakenError extends Error { definite = false; }
 
 // Firma oficial de Kraken: HMAC-SHA512(ruta + SHA256(nonce + cuerpo)) con el secreto decodificado en base64.
 export function krakenSign(path: string, nonce: string, body: string, secretB64: string): string {
@@ -40,7 +41,11 @@ async function priv(path: string, params: Record<string, string> = {}, which: "r
       headers: { "API-Key": key, "API-Sign": krakenSign(path, n, body, secret), "Content-Type": "application/x-www-form-urlencoded" } });
   } catch { throw new KrakenError("No se pudo conectar con Kraken."); }
   const j: any = await res.json().catch(() => ({ error: ["respuesta ilegible (HTTP " + res.status + ")"] }));
-  if (j.error?.length) throw new KrakenError(explain(j.error.join(", ")));
+  if (j.error?.length) {
+    const raw = j.error.join(", "), e = new KrakenError(explain(raw));
+    e.definite = /^E(Order|General|API|Query|Funding|Trade)/.test(raw) && !/Internal error/i.test(raw);
+    throw e;
+  }
   return j.result;
 }
 
@@ -139,6 +144,30 @@ export async function queryOrder(txid: string): Promise<OrderInfo | null> {
   const r = await priv("/0/private/QueryOrders", { txid }, "trade");
   const o: any = r?.[txid]; if (!o) return null;
   return { status: o.status, volExec: Number(o.vol_exec || 0), cost: Number(o.cost || 0), fee: Number(o.fee || 0), price: Number(o.price || 0) };
+}
+// Busca una orden por el identificador propio con el que se mandó (cl_ord_id), entre las abiertas y las cerradas.
+export async function findOrder(id: string): Promise<{ txid: string; info: OrderInfo } | null> {
+  for (const [path, key] of [["OpenOrders", "open"], ["ClosedOrders", "closed"]]) {
+    const r = (await priv("/0/private/" + path, { cl_ord_id: id }, "trade"))?.[key] || {};
+    const hit = Object.entries<any>(r).find(([, o]) => o.cl_ord_id === id);
+    if (hit) { const o = hit[1]; return { txid: hit[0], info: { status: o.status, volExec: Number(o.vol_exec || 0), cost: Number(o.cost || 0), fee: Number(o.fee || 0), price: Number(o.price || 0) } }; }
+  }
+  return null;
+}
+// Mejor compra y mejor venta del momento, sin caché.
+export async function bestQuote(pair: string): Promise<{ bid: number; ask: number }> {
+  let t: any;
+  try { const r = await fetch(`${base()}/0/public/Ticker?pair=${encodeURIComponent(pair)}`, { signal: AbortSignal.timeout(8_000), cache: "no-store" }); t = Object.values<any>((await r.json()).result || {})[0]; } catch { t = null; }
+  const bid = Number(t?.b?.[0]), ask = Number(t?.a?.[0]);
+  if (!(bid > 0 && ask > 0)) throw new KrakenError("No se pudo leer el precio de " + pair + " en Kraken.");
+  return { bid, ask };
+}
+// Comisión de la cuenta para una orden que espera en el libro. Si no se puede leer, la del primer nivel.
+export async function feeRate(pair: string): Promise<number> {
+  try {
+    const r = await priv("/0/private/TradeVolume", { pair }, "trade"), f: any = Object.values(r?.fees_maker || {})[0] ?? Object.values(r?.fees || {})[0];
+    const v = Number(f?.fee) / 100; return v >= 0 && v < 0.02 ? v : 0.004;
+  } catch { return 0.004; }
 }
 // Espera a que una orden de mercado se complete (normalmente es inmediato).
 export async function waitFilled(txid: string, tries = 6): Promise<OrderInfo> {
